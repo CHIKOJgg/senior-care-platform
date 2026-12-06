@@ -79,8 +79,12 @@ function clearTokens() {
 // Centralized Authenticated Fetch Wrapper. Same-origin fetch sends the
 // HttpOnly cookie automatically; no bearer token is attached from JavaScript.
 async function authFetch(url, options = {}) {
-    options.headers = options.headers || {};
-    const res = await fetch(url, options);
+    const method = (options.method || 'GET').toUpperCase();
+    const headers = new Headers(options.headers || {});
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && window.APP_CONFIG?.csrfToken) {
+        headers.set('X-CSRF-Token', window.APP_CONFIG.csrfToken);
+    }
+    const res = await fetch(url, { ...options, headers });
     if (res.status === 401 && !url.startsWith('/api/auth/login')) {
         handleSessionExpired();
     }
@@ -293,7 +297,7 @@ function initTopBarActions() {
     if (!logoutBtn || logoutBtn.dataset.bound === '1') return;
     logoutBtn.dataset.bound = '1';
     logoutBtn.addEventListener('click', async () => {
-        await fetch('/api/auth/logout', { method: 'POST' });
+        await authFetch('/api/auth/logout', { method: 'POST' });
         clearTokens();
         currentUser = null;
         window.location.replace('/login');
@@ -385,7 +389,11 @@ function initSecurityControls() {
         const data = await res.json().catch(() => ({}));
 
         if (res.ok && data.success) {
-            // The response sets a fresh HttpOnly cookie; nothing to store in JS.
+            // The response sets a fresh HttpOnly cookie; refresh the derived
+            // CSRF token so subsequent mutations keep working.
+            if (data.csrf_token && window.APP_CONFIG) {
+                window.APP_CONFIG.csrfToken = data.csrf_token;
+            }
             setCurrentUser(data.user);
             form.reset();
             showMessage('Пароль изменён. Остальные устройства вышли из системы.', true);
@@ -820,6 +828,14 @@ async function loadElderlyRequests() {
                                 <strong style="font-size: 1.1em;">${escapeHtml(req.title)}</strong>
                                 ${statusBadge}
                                 <p style="margin: 6px 0; color: var(--text-muted);">${escapeHtml(req.description || '')}</p>
+                                ${req.purchase_list ? `
+                                    <p style="margin: 6px 0; padding: 8px 10px; background: var(--card-subtle); border-radius: 8px; font-size: 0.9em;">
+                                        <strong>Покупки:</strong> ${escapeHtml(req.purchase_list)}
+                                        ${req.purchase_budget ? ` • бюджет ${Number(req.purchase_budget).toFixed(2)} BYN` : ''}
+                                        ${req.purchase_spent ? ` • потрачено ${Number(req.purchase_spent).toFixed(2)} BYN` : ''}
+                                        ${Number(req.receipt_confirmed) === 1 ? ' • чек подтвержден' : (Number(req.receipt_required) === 1 ? ' • чек ожидается' : '')}
+                                    </p>
+                                ` : ''}
                                 <p style="font-size: 0.9em; color: var(--text-muted); display: flex; align-items: center; gap: 4px;">
                                     ${Icons.mapPin} <span>${escapeHtml(req.address)} • Дата: ${escapeHtml(req.created_at)}</span>
                                 </p>
@@ -1084,7 +1100,10 @@ async function loadAllVolunteers(filter = 'all', minRating = null) {
                             <strong>${escapeHtml(v.name)}</strong>
                             <div style="margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px;">${docStatus} ${policeStatus}</div>
                         </td>
-                        <td>${escapeHtml(v.phone)}</td>
+                        <td>
+                            ${escapeHtml(v.phone)}
+                            ${v.birth_date ? `<div style="margin-top: 4px; font-size: 0.8em; color: var(--text-muted);">Дата рождения: ${escapeHtml(v.birth_date)}</div>` : '<div style="margin-top: 4px; font-size: 0.8em; color: var(--text-muted);">Дата рождения не указана</div>'}
+                        </td>
                         <td>${escapeHtml(v.skills || 'Базовые')}</td>
                         <td><span style="display: inline-flex; align-items: center; gap: 4px;">${Icons.star} ${v.rating}</span> (${v.completed_tasks_count} заданий)</td>
                         <td>
@@ -1563,15 +1582,13 @@ async function loadAdminRequests(status = 'all', region = null) {
                 else if (req.status === 'completed') { badgeClass = 'badge-completed'; statusName = 'Выполнена'; }
                 else if (req.status === 'cancelled') { badgeClass = 'badge-cancelled'; statusName = 'Отменена'; }
 
-                let actions = '-';
+                let actions = '<div style="display: flex; gap: 4px; flex-wrap: wrap;">';
+                actions += `<button class="btn btn-outline btn-xs" onclick="showRequestCandidates(${req.id})">Кандидаты</button>`;
                 if (req.status === 'open' || req.status === 'in_progress') {
-                    actions = `
-                        <div style="display: flex; gap: 4px;">
-                            <button class="btn btn-outline btn-xs" onclick="adminChangeRequestStatus(${req.id}, 'completed')">${Icons.check} Завершить</button>
-                            <button class="btn btn-outline btn-xs" style="color: var(--danger-color);" onclick="adminChangeRequestStatus(${req.id}, 'cancelled')">${Icons.cross} Отменить</button>
-                        </div>
-                    `;
+                    actions += `<button class="btn btn-outline btn-xs" onclick="adminChangeRequestStatus(${req.id}, 'completed')">${Icons.check} Завершить</button>`;
+                    actions += `<button class="btn btn-outline btn-xs" style="color: var(--danger-color);" onclick="adminChangeRequestStatus(${req.id}, 'cancelled')">${Icons.cross} Отменить</button>`;
                 }
+                actions += '</div>';
 
                 return `
                     <tr>
@@ -1581,7 +1598,10 @@ async function loadAdminRequests(status = 'all', region = null) {
                             <strong>${escapeHtml(req.elderly_name)}</strong><br>
                             <span style="font-size: 0.85em; color: var(--text-muted);">${escapeHtml(req.address)}${req.region_name ? ' • ' + escapeHtml(req.region_name) : ''} (${escapeHtml(req.elderly_phone)})</span>
                         </td>
-                        <td>${escapeHtml(req.description || req.title)}</td>
+                        <td>
+                            ${escapeHtml(req.description || req.title)}
+                            ${req.purchase_list ? `<div style="margin-top: 6px; font-size: 0.85em; color: var(--text-muted);"><strong>Покупки:</strong> ${escapeHtml(req.purchase_list)}${req.purchase_budget ? ` • бюджет ${Number(req.purchase_budget).toFixed(2)} BYN` : ''}${req.purchase_spent ? ` • потрачено ${Number(req.purchase_spent).toFixed(2)} BYN` : ''}${Number(req.receipt_confirmed) === 1 ? ' • чек подтвержден' : (Number(req.receipt_required) === 1 ? ' • чек ожидается' : '')}</div>` : ''}
+                        </td>
                         <td><span class="secret-code-pill">${escapeHtml(req.secret_code)}</span></td>
                         <td>${req.volunteer_name ? `<strong>${escapeHtml(req.volunteer_name)}</strong>` : '<span style="color: var(--text-muted);">Не назначен</span>'}</td>
                         <td><span class="badge ${badgeClass}">${statusName}</span></td>
@@ -1595,6 +1615,73 @@ async function loadAdminRequests(status = 'all', region = null) {
         tbody.innerHTML = `<tr><td colspan="8" style="color: red; text-align: center;">Ошибка загрузки реестра заявок</td></tr>`;
     }
 }
+
+async function showRequestCandidates(id) {
+    const modal = document.getElementById('request-candidates-modal');
+    const body = document.getElementById('requestCandidatesBody');
+    if (!modal || !body) return;
+
+    modal.style.display = 'flex';
+    body.innerHTML = '<p style="color: var(--text-muted);">Загрузка кандидатов...</p>';
+
+    try {
+        const res = await authFetch(`/api/coordinator/requests/${id}/candidates`);
+        const json = await res.json();
+        if (!res.ok) {
+            body.innerHTML = `<p style="color: var(--danger-color);">${escapeHtml(json.error || 'Не удалось загрузить кандидатов')}</p>`;
+            return;
+        }
+
+        const rows = Array.isArray(json.data) ? json.data : [];
+        if (rows.length === 0) {
+            body.innerHTML = '<p style="color: var(--text-muted);">Для этой заявки кандидаты не сохранены. Они появляются при создании новой заявки.</p>';
+            return;
+        }
+
+        body.innerHTML = `
+            <p style="color: var(--text-muted); font-size: 0.9em; margin-bottom: 12px;">
+                Снимок кандидатов на момент создания заявки. Баллы и расстояния не пересчитываются задним числом.
+            </p>
+            <div class="data-table-container">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>№</th>
+                            <th>Волонтёр</th>
+                            <th>Рейтинг</th>
+                            <th>Расстояние</th>
+                            <th>Балл</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${rows.map((row, index) => `
+                            <tr>
+                                <td>${index + 1}</td>
+                                <td>
+                                    <strong>${escapeHtml(row.volunteer_name || 'Волонтёр')}</strong><br>
+                                    <span style="font-size: 0.85em; color: var(--text-muted);">${escapeHtml(row.volunteer_phone || '')}</span>
+                                </td>
+                                <td>${Number(row.current_rating || 0).toFixed(1)}</td>
+                                <td>${Number(row.distance_km || 0).toFixed(2)} км</td>
+                                <td><strong>${Number(row.match_score || 0).toFixed(1)}</strong></td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            </div>
+        `;
+    } catch (e) {
+        console.error('Request candidates error', e);
+        body.innerHTML = '<p style="color: var(--danger-color);">Сбой сети при загрузке кандидатов</p>';
+    }
+}
+window.showRequestCandidates = showRequestCandidates;
+
+function closeRequestCandidatesModal() {
+    const modal = document.getElementById('request-candidates-modal');
+    if (modal) modal.style.display = 'none';
+}
+window.closeRequestCandidatesModal = closeRequestCandidatesModal;
 
 async function adminChangeRequestStatus(id, newStatus) {
     if (newStatus === 'completed' && !confirm(`Завершить заявку #${id} вручную? Это обходит проверку секретного слова и GPS; действие будет записано в журнал.`)) {
@@ -1751,12 +1838,19 @@ async function loadVolunteerActiveTasks() {
                             <strong style="font-size: 1.1em;">${escapeHtml(req.title)}</strong>
                             <span class="badge badge-warning" style="margin-left: 8px;">${Icons.clock} В работе</span>
                             <p style="margin: 6px 0; color: var(--text-muted);">${escapeHtml(req.description || '')}</p>
+                            ${req.purchase_list ? `
+                                <p style="margin: 6px 0; padding: 8px 10px; background: var(--card-subtle); border-radius: 8px; font-size: 0.92em;">
+                                    <strong>Покупки:</strong> ${escapeHtml(req.purchase_list)}
+                                    ${req.purchase_budget ? ` • Сумма: ${Number(req.purchase_budget).toFixed(2)} BYN` : ''}
+                                    ${Number(req.receipt_required) === 1 ? ' • Чек обязателен' : ''}
+                                </p>
+                            ` : ''}
                             <p style="font-size: 0.9em; color: var(--text-muted); display: flex; align-items: center; gap: 4px;">
                                 ${Icons.mapPin} <span>${escapeHtml(req.address)} • Подопечный: <strong>${escapeHtml(req.elderly_name)}</strong> (${escapeHtml(req.elderly_phone)})</span>
                             </p>
                         </div>
                         <div>
-                            <button class="btn btn-success" style="font-size: 1.05em; padding: 0 18px;" onclick="completeRequestPrompt(${req.id})">
+                            <button class="btn btn-success" style="font-size: 1.05em; padding: 0 18px;" onclick="completeRequestPrompt(${req.id}, '', ${Number(req.receipt_required) === 1})">
                                 ${Icons.check} Завершить (ввести код)
                             </button>
                         </div>
@@ -1809,7 +1903,7 @@ async function loadVolunteerRequests() {
         list.innerHTML = items.map(req => {
             let actionBtn = `<button class="btn btn-primary btn-sm" onclick="acceptRequest(${req.id})">${Icons.volunteer} Взять заявку</button>`;
             if (req.status === 'in_progress') {
-                actionBtn = `<button class="btn btn-success btn-sm" onclick="completeRequestPrompt(${req.id})">${Icons.check} Завершить (Код)</button>`;
+                actionBtn = `<button class="btn btn-success btn-sm" onclick="completeRequestPrompt(${req.id}, '', ${Number(req.receipt_required) === 1})">${Icons.check} Завершить (Код)</button>`;
             }
 
             return `
@@ -1918,7 +2012,7 @@ async function acceptRequest(id) {
         });
         const data = await res.json();
         if (data.success) {
-            alert(`Заявка принята!\n\nОБЯЗАТЕЛЬНО назовите подопечному проверочное кодовое слово у двери:\n«${data.secret_code}»\n\nЗаявка добавлена в блок «Мои задания в работе» выше. Когда выполните визит, нажмите там «Завершить (Код)».`);
+            alert('Заявка принята!\n\nПри визите попросите подопечного назвать проверочное кодовое слово. Не подсказывайте его и не сообщайте код заранее.\n\nЗаявка добавлена в блок «Мои задания в работе» выше. Когда выполните визит, нажмите там «Завершить (ввести код)».');
             loadVolunteerRequests();
             loadVolunteerActiveTasks();
             document.getElementById('volunteerActiveTasksCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1936,7 +2030,7 @@ async function acceptRequest(id) {
 // =========================================================================
 let currentCompletingRequestId = null;
 
-function openCompleteModal(id, addressHint = '') {
+function openCompleteModal(id, addressHint = '', receiptRequired = false) {
     currentCompletingRequestId = id;
     const modal = document.getElementById('geo-complete-modal');
     const reqIdInput = document.getElementById('geoCompleteRequestId');
@@ -1945,6 +2039,13 @@ function openCompleteModal(id, addressHint = '') {
     const errorBox = document.getElementById('geoDistanceErrorBox');
     const errorText = document.getElementById('geoDistanceErrorText');
     const confirmBtn = document.getElementById('confirmGeoCompleteBtn');
+    const purchaseFields = document.getElementById('geoPurchaseFields');
+    const purchaseSpent = document.getElementById('geoPurchaseSpent');
+    const receiptConfirmed = document.getElementById('geoReceiptConfirmed');
+
+    if (purchaseFields) purchaseFields.style.display = receiptRequired ? 'block' : 'none';
+    if (purchaseSpent) purchaseSpent.value = '';
+    if (receiptConfirmed) receiptConfirmed.checked = false;
 
     if (reqIdInput) reqIdInput.value = id;
     if (secretInput) {
@@ -1978,7 +2079,7 @@ function openCompleteModal(id, addressHint = '') {
             (err) => {
                 console.warn('Geolocation query warning:', err);
                 if (coordsDisplay) {
-                    coordsDisplay.innerText = 'GPS недоступен. Разрешите геолокацию в браузере — без координат подтвердить визит нельзя.';
+                    coordsDisplay.innerText = 'GPS недоступен. Разрешите геолокацию в браузере или подтвердите визит кодовым словом подопечного.';
                     coordsDisplay.removeAttribute('data-lat');
                     coordsDisplay.removeAttribute('data-lon');
                 }
@@ -2001,7 +2102,7 @@ function closeCompleteModal() {
 }
 window.closeCompleteModal = closeCompleteModal;
 
-async function submitGeoComplete(overrideNoGps = false) {
+async function submitGeoComplete() {
     const reqIdInput = document.getElementById('geoCompleteRequestId');
     const id = reqIdInput ? reqIdInput.value : currentCompletingRequestId;
     const secretInput = document.getElementById('geoSecretWordInput');
@@ -2021,7 +2122,7 @@ async function submitGeoComplete(overrideNoGps = false) {
 
     if (confirmBtn) {
         confirmBtn.disabled = true;
-        confirmBtn.innerText = overrideNoGps ? 'Завершение по коду...' : 'Проверка геолокации...';
+        confirmBtn.innerText = 'Проверка геолокации...';
     }
 
     let lat = null;
@@ -2045,33 +2146,35 @@ async function submitGeoComplete(overrideNoGps = false) {
         }
     }
 
-    if ((lat === null || lon === null || isNaN(lat) || isNaN(lon)) && overrideNoGps) {
-        lat = 53.9168;
-        lon = 27.5862;
+    if (lat === null || lon === null || isNaN(lat) || isNaN(lon)) {
+        if (errorBox) {
+            errorBox.style.display = 'block';
+            if (errorText) {
+                errorText.innerHTML = `
+                    <div style="margin-bottom: 8px;">Не удалось определить GPS-координаты волонтёра.</div>
+                    <div style="font-size: 0.9em; margin-bottom: 10px; line-height: 1.4;">
+                        Разрешите геолокацию в браузере. Если GPS недоступен, подтвердите визит кодовым словом подопечного — способ подтверждения будет записан в журнал.
+                    </div>
+                    <button type="button" class="btn btn-warning btn-sm" onclick="submitCodeOnlyComplete()" style="width: 100%; min-height: 40px; font-weight: 600;">
+                        ${Icons.check} Завершить по кодовому слову подопечного
+                    </button>
+                `;
+            }
+        }
+        if (confirmBtn) {
+            confirmBtn.disabled = false;
+            confirmBtn.innerHTML = `${Icons.check} Подтвердить выполнение`;
+        }
+        return;
     }
 
     try {
-        if (lat === null || lon === null || isNaN(lat) || isNaN(lon)) {
-            if (errorBox) {
-                errorBox.style.display = 'block';
-                if (errorText) {
-                    errorText.innerHTML = `
-                        <div style="margin-bottom: 8px;">Не удалось определить GPS-координаты волонтёра.</div>
-                        <div style="font-size: 0.9em; margin-bottom: 10px;">Разрешите геолокацию в браузере или подтвердите визит только по кодовому слову подопечного:</div>
-                        <button type="button" class="btn btn-warning btn-sm" onclick="submitGeoComplete(true)" style="width: 100%; min-height: 40px; font-weight: 600;">
-                            ${Icons.check} Завершить по проверочному слову подопечного
-                        </button>
-                    `;
-                }
-            }
-            return;
-        }
-
         const payload = { secret_code: secretCode, latitude: lat, longitude: lon };
-        if (overrideNoGps) {
-            payload.no_gps_override = true;
+        const purchaseFields = document.getElementById('geoPurchaseFields');
+        if (purchaseFields && purchaseFields.style.display !== 'none') {
+            payload.purchase_spent = document.getElementById('geoPurchaseSpent')?.value || null;
+            payload.receipt_confirmed = Boolean(document.getElementById('geoReceiptConfirmed')?.checked);
         }
-
         const res = await authFetch(`/api/requests/${id}/complete`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -2082,8 +2185,8 @@ async function submitGeoComplete(overrideNoGps = false) {
         if (res.ok && data.success) {
             closeCompleteModal();
             SpeechHelper.speak('Визит успешно подтверждён! Вам начислено 50 очков опыта.');
-            const extraNote = data.verified_by === 'secret_word_override'
-                ? '\n(Подтверждено проверочным кодом подопечного без привязки к GPS)'
+            const extraNote = data.verified_by === 'secret_word'
+                ? '\n(Подтверждено проверочным кодом подопечного)'
                 : `\nРасстояние: ${data.distance_meters || 0} м.`;
             alert(`Заявка #${id} успешно выполнена и подтверждена!${extraNote}\nНачислено: +50 очков кармы.`);
             loadVolunteerRequests();
@@ -2093,7 +2196,7 @@ async function submitGeoComplete(overrideNoGps = false) {
             const errMsg = data.error || 'Ошибка при завершении заявки';
             if (errorBox) {
                 errorBox.style.display = 'block';
-                if (errMsg.includes('вне допустимой зоны') || errMsg.includes('расстояние') || data.can_override_with_secret) {
+                if (data.can_override_with_secret || errMsg.includes('вне допустимой зоны') || errMsg.includes('расстояние')) {
                     if (errorText) {
                         errorText.innerHTML = `
                             <div style="margin-bottom: 8px;">
@@ -2101,9 +2204,9 @@ async function submitGeoComplete(overrideNoGps = false) {
                             </div>
                             <div style="font-size: 0.9em; margin-bottom: 12px; line-height: 1.4;">
                                 ${escapeHtml(errMsg)}.<br>
-                                Если подопечный подавал заявку с ПК (без точного GPS) или на устройстве высокая погрешность — вы можете завершить визит по кодовому слову:
+                                Если у подопечного нет точного GPS или устройство даёт высокую погрешность, подтвердите визит кодовым словом. Способ будет записан в журнал.
                             </div>
-                            <button type="button" class="btn btn-warning btn-sm" id="btnOverrideGeofence" onclick="submitGeoComplete(true)" style="width: 100%; min-height: 40px; font-weight: 600;">
+                            <button type="button" class="btn btn-warning btn-sm" onclick="submitCodeOnlyComplete()" style="width: 100%; min-height: 40px; font-weight: 600;">
                                 ${Icons.check} Завершить по проверочному слову подопечного
                             </button>
                         `;
@@ -2128,7 +2231,74 @@ async function submitGeoComplete(overrideNoGps = false) {
         }
     }
 }
+
+async function submitCodeOnlyComplete() {
+    const reqIdInput = document.getElementById('geoCompleteRequestId');
+    const id = reqIdInput ? reqIdInput.value : currentCompletingRequestId;
+    const secretInput = document.getElementById('geoSecretWordInput');
+    const secretCode = secretInput ? secretInput.value.trim() : '';
+    const errorBox = document.getElementById('geoDistanceErrorBox');
+    const errorText = document.getElementById('geoDistanceErrorText');
+    const confirmBtn = document.getElementById('confirmGeoCompleteBtn');
+
+    if (!secretCode) {
+        if (errorBox) {
+            errorBox.style.display = 'block';
+            if (errorText) errorText.innerText = 'Введите проверочное секретное слово от подопечного';
+        }
+        return;
+    }
+
+    if (confirmBtn) {
+        confirmBtn.disabled = true;
+        confirmBtn.innerText = 'Завершение по коду...';
+    }
+
+    try {
+        const payload = { secret_code: secretCode, secret_word_only: true };
+        const purchaseFields = document.getElementById('geoPurchaseFields');
+        if (purchaseFields && purchaseFields.style.display !== 'none') {
+            payload.purchase_spent = document.getElementById('geoPurchaseSpent')?.value || null;
+            payload.receipt_confirmed = Boolean(document.getElementById('geoReceiptConfirmed')?.checked);
+        }
+        const res = await authFetch(`/api/requests/${id}/complete`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+
+        if (res.ok && data.success) {
+            closeCompleteModal();
+            SpeechHelper.speak('Визит подтверждён кодовым словом подопечного. Вам начислено 50 очков опыта.');
+            alert(`Заявка #${id} выполнена и подтверждена кодовым словом подопечного (без GPS).\nНачислено: +50 очков кармы.`);
+            loadVolunteerRequests();
+            loadVolunteerActiveTasks();
+            loadLeaderboard();
+        } else {
+            if (errorBox) {
+                errorBox.style.display = 'block';
+                if (errorText) errorText.innerText = data.error || 'Ошибка при завершении заявки';
+            } else {
+                alert(data.error || 'Ошибка при завершении заявки');
+            }
+        }
+    } catch (e) {
+        console.error('Code-only completion error', e);
+        if (errorBox) {
+            errorBox.style.display = 'block';
+            if (errorText) errorText.innerText = 'Сбой сети при отправке подтверждения';
+        }
+    } finally {
+        if (confirmBtn) {
+            confirmBtn.disabled = false;
+            confirmBtn.innerHTML = `${Icons.check} Подтвердить выполнение`;
+        }
+    }
+}
+
 window.submitGeoComplete = submitGeoComplete;
+window.submitCodeOnlyComplete = submitCodeOnlyComplete;
 
 async function loadLeaderboard() {
     const box = document.getElementById('leaderboardList');
@@ -2204,6 +2374,9 @@ function initForms() {
             const address = document.getElementById('requestAddress')?.value
                 || document.getElementById('requestRegion')?.selectedOptions?.[0]?.textContent?.trim()
                 || 'Республика Беларусь';
+            const purchaseList = document.getElementById('requestPurchaseList')?.value.trim() || '';
+            const purchaseBudgetRaw = document.getElementById('requestPurchaseBudget')?.value;
+            const receiptRequired = Boolean(document.getElementById('requestReceiptRequired')?.checked);
 
             if (!desc) {
                 alert('Пожалуйста, укажите или надиктуйте, какая помощь вам нужна.');
@@ -2266,6 +2439,9 @@ function initForms() {
                         region_code: regionCode,
                         title: desc.substring(0, 60),
                         description: desc,
+                        purchase_list: purchaseList || null,
+                        purchase_budget: purchaseBudgetRaw !== '' ? Number(purchaseBudgetRaw) : null,
+                        receipt_required: receiptRequired,
                         address: address,
                         latitude: reqLat,
                         longitude: reqLon

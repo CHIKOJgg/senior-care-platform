@@ -56,6 +56,49 @@ class MetricsService
         }
     }
 
+    /**
+     * Record only aggregate anti-fraud outcomes and dictionary pattern names.
+     * The checked text itself is never stored here.
+     */
+    public static function recordAntiFraudResult(string $riskLevel, array $matchedPatterns = []): void
+    {
+        try {
+            $file = self::countersFile();
+            $fp = fopen($file, 'c+');
+            if (!$fp) {
+                return;
+            }
+            flock($fp, LOCK_EX);
+            $raw = stream_get_contents($fp);
+            $data = json_decode((string)$raw, true);
+            if (!is_array($data)) {
+                $data = ['started_at' => time(), 'total' => 0, 'routes' => []];
+            }
+
+            if (!isset($data['antifraud']) || !is_array($data['antifraud'])) {
+                $data['antifraud'] = ['checks' => [], 'patterns' => []];
+            }
+            $risk = $riskLevel !== '' ? $riskLevel : 'unknown';
+            $data['antifraud']['checks'][$risk] = (int)($data['antifraud']['checks'][$risk] ?? 0) + 1;
+            foreach (array_unique($matchedPatterns) as $pattern) {
+                if (!is_string($pattern) || $pattern === '') {
+                    continue;
+                }
+                $data['antifraud']['patterns'][$pattern] =
+                    (int)($data['antifraud']['patterns'][$pattern] ?? 0) + 1;
+            }
+
+            rewind($fp);
+            ftruncate($fp, 0);
+            fwrite($fp, json_encode($data, JSON_UNESCAPED_UNICODE));
+            fflush($fp);
+            flock($fp, LOCK_UN);
+            fclose($fp);
+        } catch (Throwable $e) {
+            // Metrics must never break the check
+        }
+    }
+
     public static function render(): string
     {
         $lines = [];
@@ -103,6 +146,24 @@ class MetricsService
                 self::escapeLabel((string)$method),
                 $count
             );
+        }
+
+        $antifraud = is_array($data['antifraud'] ?? null) ? $data['antifraud'] : [];
+        $checks = is_array($antifraud['checks'] ?? null) ? $antifraud['checks'] : [];
+        $patterns = is_array($antifraud['patterns'] ?? null) ? $antifraud['patterns'] : [];
+        if ($checks !== []) {
+            $lines[] = '# HELP app_antifraud_checks_total Anti-fraud checks by risk level';
+            $lines[] = '# TYPE app_antifraud_checks_total counter';
+            foreach ($checks as $risk => $count) {
+                $lines[] = 'app_antifraud_checks_total{risk_level="' . self::escapeLabel((string)$risk) . '"} ' . (int)$count;
+            }
+        }
+        if ($patterns !== []) {
+            $lines[] = '# HELP app_antifraud_pattern_matches_total Anti-fraud dictionary matches by pattern';
+            $lines[] = '# TYPE app_antifraud_pattern_matches_total counter';
+            foreach ($patterns as $pattern => $count) {
+                $lines[] = 'app_antifraud_pattern_matches_total{pattern="' . self::escapeLabel((string)$pattern) . '"} ' . (int)$count;
+            }
         }
 
         try {

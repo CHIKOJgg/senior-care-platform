@@ -103,9 +103,20 @@ if ($seedDemoUsers && !User::findByPhone('+375292223344')) {
         'longitude' => 27.5900,
         'region_code' => 'MINSK_CITY',
         'radius_km' => 5.0,
+        'birth_date' => '1988-01-01',
         'skills' => 'автомобиль, покупка продуктов, мелкий ремонт',
         'completed_tasks_count' => 14
     ]);
+}
+
+if ($seedDemoUsers) {
+    $demoVolunteer = User::findByPhone('+375292223344');
+    if ($demoVolunteer) {
+        $demoVolunteerProfile = VolunteerProfile::find((int)$demoVolunteer['id']);
+        if ($demoVolunteerProfile && empty($demoVolunteerProfile['birth_date'])) {
+            VolunteerProfile::update((int)$demoVolunteer['id'], ['birth_date' => '1988-01-01']);
+        }
+    }
 }
 
 if ($seedDemoUsers && !User::findByPhone('+375295556677')) {

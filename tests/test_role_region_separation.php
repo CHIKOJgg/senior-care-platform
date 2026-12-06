@@ -61,7 +61,19 @@ $brestRequest = $harness->createHelpRequest(
 );
 $brestRequestId = (int)($brestRequest['data']['request_id'] ?? 0);
 
+$minskRequest = $harness->createHelpRequest(
+    1,
+    1,
+    '[TEST-CANDIDATES] Минская заявка',
+    'Проверка сохранённых кандидатов',
+    'г. Минск, пр-т Независимости, 45',
+    53.9168,
+    27.5862
+);
+$minskRequestId = (int)($minskRequest['data']['request_id'] ?? 0);
+
 assertRegion('Brest senior, volunteer and request created', $brestElderlyId > 0 && $brestVolunteerId > 0 && $brestRequestId > 0);
+assertRegion('Minsk request created for candidate snapshot test', $minskRequestId > 0);
 
 // Explicitly put the test volunteer in Brest and verify via the global admin.
 $pdo->prepare("UPDATE volunteer_profiles SET region_code = 'BREST' WHERE user_id = :id")->execute(['id' => $brestVolunteerId]);
@@ -87,6 +99,51 @@ $adminRequestIds = array_column($adminRequests['data']['data'] ?? [], 'id');
 assertRegion(
     'Administrator sees the Brest request',
     $adminRequests['code'] === 200 && in_array($brestRequestId, array_map('intval', $adminRequestIds), true)
+);
+
+$adminCandidates = $harness->apiCall(
+    'GET',
+    "/api/coordinator/requests/{$minskRequestId}/candidates",
+    null,
+    ["Authorization: Bearer {$adminToken}"]
+);
+assertRegion(
+    'Administrator can read persisted request candidates',
+    $adminCandidates['code'] === 200 && (int)($adminCandidates['data']['count'] ?? 0) > 0
+);
+
+$coordCandidates = $harness->apiCall(
+    'GET',
+    "/api/coordinator/requests/{$minskRequestId}/candidates",
+    null,
+    ["Authorization: Bearer {$coordToken}"]
+);
+assertRegion(
+    'Coordinator can read candidates for own-region request',
+    $coordCandidates['code'] === 200
+);
+
+$coordForeignCandidates = $harness->apiCall(
+    'GET',
+    "/api/coordinator/requests/{$brestRequestId}/candidates",
+    null,
+    ["Authorization: Bearer {$coordToken}"]
+);
+assertRegion(
+    'Coordinator cannot read candidates for another region',
+    $coordForeignCandidates['code'] === 403
+);
+
+$elderlyToken = $harness->getElderlyToken();
+$elderlyCandidates = $harness->apiCall(
+    'GET',
+    "/api/coordinator/requests/{$minskRequestId}/candidates",
+    null,
+    ["Authorization: Bearer {$elderlyToken}"]
+);
+assertRegion(
+    'Elderly user cannot read coordinator candidate list',
+    $elderlyCandidates['code'] === 403
 );
 
 $coordStatus = $harness->apiCall(

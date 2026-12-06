@@ -178,6 +178,7 @@ class AuthController
             'success' => true,
             'message' => 'Пароль изменён. Остальные устройства вышли из системы.',
             'token' => $token,
+            'csrf_token' => AuthService::csrfTokenFor($token),
             'user' => $withProfile
         ]);
     }
@@ -320,9 +321,66 @@ class AuthController
             Router::json(['error' => 'Пароль должен содержать от 8 до 72 символов'], 400);
         }
 
+        // Volunteers may visit a senior at home, so they must be adults. The
+        // date is required for new volunteers; legacy profiles with NULL stay
+        // readable but new under-18 registrations are rejected.
+        $birthDate = null;
+        if ($roleId === 2) {
+            $birthDate = is_string($input['birth_date'] ?? null) ? trim((string)$input['birth_date']) : '';
+            if ($birthDate === '') {
+                Router::json([
+                    'error' => 'Для регистрации волонтёра укажите дату рождения (birth_date, формат Y-m-d)',
+                    'code' => 'BIRTH_DATE_REQUIRED'
+                ], 400);
+            }
+            $dob = \DateTimeImmutable::createFromFormat('!Y-m-d', $birthDate);
+            $dateErrors = \DateTimeImmutable::getLastErrors();
+            if ($dob === false || ($dateErrors !== false && (($dateErrors['warning_count'] ?? 0) > 0 || ($dateErrors['error_count'] ?? 0) > 0))) {
+                Router::json([
+                    'error' => 'Некорректная дата рождения. Используйте формат Y-m-d',
+                    'code' => 'INVALID_BIRTH_DATE'
+                ], 400);
+            }
+            $age = VolunteerProfile::ageFromBirthDate($birthDate);
+            if ($age === null || $age < 18) {
+                Router::json([
+                    'error' => 'Волонтёром можно стать только с 18 лет',
+                    'code' => 'AGE_RESTRICTED'
+                ], 400);
+            }
+        }
+
         if (User::findByPhone($phone)) {
             Router::json(['error' => 'Пользователь с таким номером уже зарегистрирован'], 400);
         }
+
+        // Validate coordinates before opening a transaction or inserting a user:
+        // a validation error must never leave a half-created account behind.
+        $latProvided = array_key_exists('latitude', $input) && $input['latitude'] !== null && $input['latitude'] !== '';
+        $lonProvided = array_key_exists('longitude', $input) && $input['longitude'] !== null && $input['longitude'] !== '';
+        if ($latProvided !== $lonProvided) {
+            Router::json(['error' => 'Укажите обе GPS-координаты (latitude и longitude) или ни одной'], 400);
+        }
+        if ($latProvided && (!is_numeric($input['latitude']) || !is_numeric($input['longitude']))) {
+            Router::json(['error' => 'GPS-координаты должны быть числами'], 400);
+        }
+        $profileLat = $latProvided ? (float)$input['latitude'] : null;
+        $profileLon = $lonProvided ? (float)$input['longitude'] : null;
+        if ($profileLat !== null && ($profileLat < -90.0 || $profileLat > 90.0)) {
+            Router::json(['error' => 'Широта должна быть в диапазоне -90..90'], 400);
+        }
+        if ($profileLon !== null && ($profileLon < -180.0 || $profileLon > 180.0)) {
+            Router::json(['error' => 'Долгота должна быть в диапазоне -180..180'], 400);
+        }
+
+        $regionCode = RegionService::normalize(
+            isset($input['region_code']) ? (string)$input['region_code'] : null,
+            $profileLat,
+            $profileLon
+        );
+        $regionCenter = RegionService::center($regionCode);
+        $profileLat = $profileLat ?? $regionCenter['lat'];
+        $profileLon = $profileLon ?? $regionCenter['lon'];
 
         $pdo = \App\Core\Database::getConnection();
         try {
@@ -335,17 +393,6 @@ class AuthController
                 'password_hash' => password_hash($password, PASSWORD_DEFAULT)
             ]);
 
-            // Country-wide: region is explicit or derived from coordinates (nearest regional centre).
-            $profileLat = isset($input['latitude']) && is_numeric($input['latitude']) ? (float)$input['latitude'] : null;
-            $profileLon = isset($input['longitude']) && is_numeric($input['longitude']) ? (float)$input['longitude'] : null;
-            $regionCode = RegionService::normalize(
-                isset($input['region_code']) ? (string)$input['region_code'] : null,
-                $profileLat,
-                $profileLon
-            );
-            $regionCenter = RegionService::center($regionCode);
-            $profileLat = $profileLat ?? $regionCenter['lat'];
-            $profileLon = $profileLon ?? $regionCenter['lon'];
             $birthYear = (int)($input['birth_year'] ?? 1950);
             if ($birthYear < 1900 || $birthYear > (int)date('Y')) {
                 $birthYear = 1950;
@@ -376,6 +423,7 @@ class AuthController
                     'longitude' => $profileLon,
                     'region_code' => $regionCode,
                     'radius_km' => $radius,
+                    'birth_date' => $birthDate,
                     'skills' => mb_substr(trim((string)($input['skills'] ?? 'помощь по дому, покупка продуктов')), 0, 1000, 'UTF-8'),
                     'completed_tasks_count' => 0
                 ]);

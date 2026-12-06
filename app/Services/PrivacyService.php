@@ -296,6 +296,7 @@ class PrivacyService
                 SET is_verified = 0,
                     verification_status = 'REVOKED',
                     badge_token = NULL,
+                    birth_date = NULL,
                     skills = NULL,
                     latitude = :lat,
                     longitude = :lon,

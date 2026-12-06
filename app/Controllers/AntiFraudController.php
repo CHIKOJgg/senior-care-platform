@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Core\Router;
+use App\Core\MetricsService;
 use App\Models\FraudAlert;
 use App\Models\User;
 use App\Services\AntiFraudService;
@@ -40,6 +41,11 @@ class AntiFraudController
         }
 
         $result = AntiFraudService::analyze($text, $allowAi);
+        $matchedPatterns = array_merge(
+            array_column($result['danger_matches'] ?? [], 'pattern'),
+            array_column($result['warning_matches'] ?? [], 'pattern')
+        );
+        MetricsService::recordAntiFraudResult((string)$result['risk_level'], $matchedPatterns);
 
         Router::json([
             'success' => true,

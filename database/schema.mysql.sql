@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS volunteer_profiles (
     longitude DOUBLE NOT NULL,
     region_code VARCHAR(32) DEFAULT 'MINSK_CITY',
     radius_km DOUBLE DEFAULT 5.0,
+    birth_date DATE NULL,
     skills TEXT NULL,
     completed_tasks_count INT DEFAULT 0,
     verification_status VARCHAR(50) DEFAULT 'PENDING',
@@ -81,6 +82,11 @@ CREATE TABLE IF NOT EXISTS help_requests (
     category_id INT UNSIGNED NOT NULL,
     title VARCHAR(255) NOT NULL,
     description TEXT NULL,
+    purchase_list TEXT NULL,
+    purchase_budget DECIMAL(10,2) NULL,
+    receipt_required TINYINT(1) DEFAULT 0,
+    purchase_spent DECIMAL(10,2) NULL,
+    receipt_confirmed TINYINT(1) DEFAULT 0,
     latitude DOUBLE NOT NULL,
     longitude DOUBLE NOT NULL,
     region_code VARCHAR(32) DEFAULT 'MINSK_CITY',
@@ -93,6 +99,7 @@ CREATE TABLE IF NOT EXISTS help_requests (
     completed_lat DOUBLE NULL,
     completed_lon DOUBLE NULL,
     distance_to_target DOUBLE NULL,
+    completion_method VARCHAR(32) NULL,
     is_overdue INT DEFAULT 0,
     assigned_at DATETIME NULL,
     failed_attempts INT DEFAULT 0,
@@ -108,6 +115,25 @@ CREATE TABLE IF NOT EXISTS help_requests (
     CONSTRAINT fk_requests_elderly FOREIGN KEY (elderly_id) REFERENCES users(id) ON DELETE CASCADE,
     CONSTRAINT fk_requests_volunteer FOREIGN KEY (volunteer_id) REFERENCES users(id) ON DELETE SET NULL,
     CONSTRAINT fk_requests_category FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS request_candidates (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    request_id INT UNSIGNED NOT NULL,
+    volunteer_id INT UNSIGNED NOT NULL,
+    distance_km DOUBLE NOT NULL,
+    distance_score DOUBLE NOT NULL,
+    rating_score DOUBLE NOT NULL,
+    karma_score DOUBLE NOT NULL,
+    match_score DOUBLE NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_request_candidate (request_id, volunteer_id),
+    KEY idx_request_candidates_request (request_id),
+    KEY idx_request_candidates_volunteer (volunteer_id),
+    KEY idx_request_candidates_score (request_id, match_score),
+    CONSTRAINT fk_request_candidates_request FOREIGN KEY (request_id) REFERENCES help_requests(id) ON DELETE CASCADE,
+    CONSTRAINT fk_request_candidates_volunteer FOREIGN KEY (volunteer_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS chat_messages (
