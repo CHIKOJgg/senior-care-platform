@@ -85,10 +85,20 @@ class GeoMatchingService
     }
 
     /**
-     * Rank volunteers for a request based on distance, rating and skills
+     * Rank volunteers for a request based on distance, rating and experience.
+     *
+     * The global radius is the hard server-side ceiling. A volunteer's own
+     * radius_km can only narrow that ceiling, never widen it. Scoring still uses
+     * the global Dmax so candidates remain comparable.
      */
     public static function rankVolunteers(array $request, array $volunteers, float $maxRadiusKm = 5.0): array
     {
+        // A misconfigured/zero radius must not divide by zero or silently
+        // disable matching. Fall back to the product default.
+        if ($maxRadiusKm <= 0.0) {
+            $maxRadiusKm = 5.0;
+        }
+
         $ranked = [];
 
         foreach ($volunteers as $v) {
@@ -99,7 +109,15 @@ class GeoMatchingService
                 (float)$v['longitude']
             );
 
-            if ($dist > $maxRadiusKm) {
+            $distanceLimit = $maxRadiusKm;
+            if (isset($v['radius_km']) && is_numeric($v['radius_km'])) {
+                $volunteerRadius = (float)$v['radius_km'];
+                if ($volunteerRadius > 0.0) {
+                    $distanceLimit = min($maxRadiusKm, $volunteerRadius);
+                }
+            }
+
+            if ($dist > $distanceLimit) {
                 continue;
             }
 
@@ -116,6 +134,9 @@ class GeoMatchingService
 
             $v['distance_km'] = $dist;
             $v['distance_meters'] = (int)($dist * 1000);
+            $v['distance_score'] = round($distScore, 4);
+            $v['rating_score'] = round($ratingScore, 4);
+            $v['karma_score'] = round($karmaScore, 4);
             $v['match_score'] = round($totalScore * 100, 1);
 
             $ranked[] = $v;

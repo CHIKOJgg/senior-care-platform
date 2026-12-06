@@ -93,6 +93,7 @@ CREATE TABLE IF NOT EXISTS help_requests (
     completed_lat DOUBLE NULL,
     completed_lon DOUBLE NULL,
     distance_to_target DOUBLE NULL,
+    completion_method VARCHAR(32) NULL,
     is_overdue INT DEFAULT 0,
     assigned_at DATETIME NULL,
     failed_attempts INT DEFAULT 0,
@@ -108,6 +109,25 @@ CREATE TABLE IF NOT EXISTS help_requests (
     CONSTRAINT fk_requests_elderly FOREIGN KEY (elderly_id) REFERENCES users(id) ON DELETE CASCADE,
     CONSTRAINT fk_requests_volunteer FOREIGN KEY (volunteer_id) REFERENCES users(id) ON DELETE SET NULL,
     CONSTRAINT fk_requests_category FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS request_candidates (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    request_id INT UNSIGNED NOT NULL,
+    volunteer_id INT UNSIGNED NOT NULL,
+    distance_km DOUBLE NOT NULL,
+    distance_score DOUBLE NOT NULL,
+    rating_score DOUBLE NOT NULL,
+    karma_score DOUBLE NOT NULL,
+    match_score DOUBLE NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_request_candidate (request_id, volunteer_id),
+    KEY idx_request_candidates_request (request_id),
+    KEY idx_request_candidates_volunteer (volunteer_id),
+    KEY idx_request_candidates_score (request_id, match_score),
+    CONSTRAINT fk_request_candidates_request FOREIGN KEY (request_id) REFERENCES help_requests(id) ON DELETE CASCADE,
+    CONSTRAINT fk_request_candidates_volunteer FOREIGN KEY (volunteer_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS chat_messages (

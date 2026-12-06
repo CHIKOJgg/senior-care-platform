@@ -11,6 +11,7 @@ use App\Services\AuthService;
 use App\Models\HelpRequest;
 use App\Models\VolunteerProfile;
 use App\Models\ElderlyProfile;
+use App\Models\RequestCandidate;
 use App\Services\GeoMatchingService;
 use App\Services\SecurityService;
 use App\Services\DataMaskingService;
@@ -111,6 +112,13 @@ class HelpRequestController
         $status = $_GET['status'] ?? 'in_progress';
         $requests = HelpRequest::getByVolunteer($volunteerId, $status);
 
+        // The volunteer must obtain the word from the senior at the visit;
+        // exposing it through the task list would defeat proof-of-presence.
+        foreach ($requests as &$request) {
+            unset($request['secret_code']);
+        }
+        unset($request);
+
         Router::json([
             'success' => true,
             'count' => count($requests),
@@ -167,7 +175,13 @@ class HelpRequestController
             Router::json(['error' => 'Выбранная категория помощи не найдена'], 400);
         }
 
-        $hasCoords = isset($input['latitude'], $input['longitude']);
+        $latProvided = array_key_exists('latitude', $input) && $input['latitude'] !== null && $input['latitude'] !== '';
+        $lonProvided = array_key_exists('longitude', $input) && $input['longitude'] !== null && $input['longitude'] !== '';
+        if ($latProvided !== $lonProvided) {
+            Router::json(['error' => 'Укажите обе GPS-координаты (latitude и longitude) или ни одной'], 400);
+        }
+
+        $hasCoords = $latProvided && $lonProvided;
         $latInput = $hasCoords ? (float)$input['latitude'] : null;
         $lonInput = $hasCoords ? (float)$input['longitude'] : null;
 
@@ -225,17 +239,32 @@ class HelpRequestController
 
         Logger::info("New help request #{$requestId} created by elderly user #{$elderlyId}");
 
-        // Find matching nearby volunteers
+        // Find matching nearby volunteers and store an auditable snapshot. A
+        // candidate-persistence failure must not prevent the senior from
+        // creating a request.
         $verifiedVolunteers = VolunteerProfile::getVerified();
         $reqData = ['latitude' => $lat, 'longitude' => $lon];
         $matchedVolunteers = GeoMatchingService::rankVolunteers($reqData, $verifiedVolunteers, 5.0);
+        $candidatesSaved = 0;
+        try {
+            $candidatesSaved = RequestCandidate::replaceForRequest(
+                (int)$requestId,
+                array_slice($matchedVolunteers, 0, 20)
+            );
+        } catch (\Throwable $e) {
+            Logger::warning('Failed to persist request candidates', [
+                'request_id' => $requestId,
+                'error' => $e->getMessage(),
+            ]);
+        }
 
         Router::json([
             'success' => true,
             'message' => 'Заявка успешно создана. Волонтёры района оповещены.',
             'request_id' => $requestId,
             'secret_code' => $secretCode,
-            'nearby_volunteers_found' => count($matchedVolunteers)
+            'nearby_volunteers_found' => count($matchedVolunteers),
+            'candidates_saved' => $candidatesSaved
         ], 201);
     }
 
@@ -291,8 +320,7 @@ class HelpRequestController
 
         Router::json([
             'success' => true,
-            'message' => 'Заявка переведена в статус «В работе». Назовите подопечному кодовое слово при визите.',
-            'secret_code' => $req['secret_code']
+            'message' => 'Заявка переведена в статус «В работе». При визите попросите подопечного назвать проверочное кодовое слово.'
         ]);
     }
 
@@ -355,58 +383,68 @@ class HelpRequestController
             ], 400);
         }
 
-        // Proof-of-Presence Geofencing Check: Valid GPS coordinates strictly required
-        $coordsMissing = !isset($input['latitude']) || !isset($input['longitude']);
-        $hasNullCoords = (array_key_exists('latitude', $input) && $input['latitude'] === null)
-            || (array_key_exists('longitude', $input) && $input['longitude'] === null);
-        $hasInvalidCoords = (isset($input['latitude']) && !is_numeric($input['latitude']))
-            || (isset($input['longitude']) && !is_numeric($input['longitude']));
+        // A volunteer may explicitly confirm by the senior's secret word when
+        // GPS is unavailable. This is an auditable fallback, not fake GPS:
+        // no coordinates or distance are stored, and completion_method records
+        // how the visit was confirmed.
+        $secretWordOnly = (($input['secret_word_only'] ?? false) === true);
+        $completedLat = null;
+        $completedLon = null;
+        $distanceToTarget = null;
+        $completionMethod = $secretWordOnly ? 'secret_word' : 'gps';
 
-        if ($coordsMissing || $hasNullCoords || $hasInvalidCoords) {
-            Router::json(['error' => 'GPS-координаты волонтёра обязательны для подтверждения выполнения заявки'], 400);
-        }
+        if (!$secretWordOnly) {
+            // Proof-of-Presence Geofencing Check: Valid GPS coordinates strictly required
+            $coordsMissing = !isset($input['latitude']) || !isset($input['longitude']);
+            $hasNullCoords = (array_key_exists('latitude', $input) && $input['latitude'] === null)
+                || (array_key_exists('longitude', $input) && $input['longitude'] === null);
+            $hasInvalidCoords = (isset($input['latitude']) && !is_numeric($input['latitude']))
+                || (isset($input['longitude']) && !is_numeric($input['longitude']));
 
-        $vLat = (float)$input['latitude'];
-        $vLon = (float)$input['longitude'];
-
-        if ($vLat < -90.0 || $vLat > 90.0 || $vLon < -180.0 || $vLon > 180.0) {
-            Router::json(['error' => 'Некорректные GPS-координаты волонтёра'], 400);
-        }
-
-        // Resolve target coordinates
-        $targetLat = (float)$req['latitude'];
-        $targetLon = (float)$req['longitude'];
-
-        if (!empty($req['elderly_id'])) {
-            $elderly = ElderlyProfile::find((int)$req['elderly_id']);
-            if ($elderly && !empty($elderly['latitude']) && !empty($elderly['longitude'])) {
-                $targetLat = (float)$elderly['latitude'];
-                $targetLon = (float)$elderly['longitude'];
+            if ($coordsMissing || $hasNullCoords || $hasInvalidCoords) {
+                Router::json(['error' => 'GPS-координаты волонтёра обязательны для подтверждения выполнения заявки'], 400);
             }
+
+            $vLat = (float)$input['latitude'];
+            $vLon = (float)$input['longitude'];
+
+            if ($vLat < -90.0 || $vLat > 90.0 || $vLon < -180.0 || $vLon > 180.0) {
+                Router::json(['error' => 'Некорректные GPS-координаты волонтёра'], 400);
+            }
+
+            // Resolve target coordinates
+            $targetLat = (float)$req['latitude'];
+            $targetLon = (float)$req['longitude'];
+
+            if (!empty($req['elderly_id'])) {
+                $elderly = ElderlyProfile::find((int)$req['elderly_id']);
+                if ($elderly && !empty($elderly['latitude']) && !empty($elderly['longitude'])) {
+                    $targetLat = (float)$elderly['latitude'];
+                    $targetLon = (float)$elderly['longitude'];
+                }
+            }
+
+            $distMeters = GeoMatchingService::calculateDistanceMeters($vLat, $vLon, $targetLat, $targetLon);
+
+            if ($distMeters > 150.0) {
+                $distFormatted = (int)round($distMeters);
+                Logger::warning("Geofence breach for request #{$id}: volunteer is {$distFormatted}m away from target (>150m)");
+                Router::json([
+                    'error' => "Волонтёр находится вне допустимой зоны (расстояние: {$distFormatted} м > 150 м)",
+                    'actual_distance_meters' => $distMeters,
+                    'max_allowed_meters' => 150.0,
+                    'can_override_with_secret' => true,
+                    'override_endpoint' => '/api/requests/{id}/complete',
+                    'override_flag' => 'secret_word_only'
+                ], 400);
+            }
+
+            $completedLat = $vLat;
+            $completedLon = $vLon;
+            $distanceToTarget = round($distMeters, 1);
+        } else {
+            Logger::warning("Request #{$id} completed by secret word only without GPS coordinates");
         }
-
-        $distMeters = GeoMatchingService::calculateDistanceMeters($vLat, $vLon, $targetLat, $targetLon);
-        $allowNoGpsOverride = !empty($input['no_gps_override']) || !empty($input['secret_word_only']);
-
-        if ($distMeters > 150.0 && !$allowNoGpsOverride) {
-            $distFormatted = (int)round($distMeters);
-            Logger::warning("Geofence breach for request #{$id}: volunteer is {$distFormatted}m away from target (>150m)");
-            Router::json([
-                'error' => "Волонтёр находится вне допустимой зоны (расстояние: {$distFormatted} м > 150 м)",
-                'actual_distance_meters' => $distMeters,
-                'max_allowed_meters' => 150.0,
-                'can_override_with_secret' => true
-            ], 400);
-        }
-
-        if ($distMeters > 150.0 && $allowNoGpsOverride) {
-            $distFormatted = (int)round($distMeters);
-            Logger::info("Request #{$id} completed via secret word override with discrepancy {$distFormatted}m (elderly without GPS / desktop test)");
-        }
-
-        $completedLat = $vLat;
-        $completedLon = $vLon;
-        $distanceToTarget = round($distMeters, 1);
 
         // Conditional update is the concurrency guard: only the first completion
         // of an in-progress request can transition it to completed.
@@ -415,7 +453,8 @@ class HelpRequestController
             $completingVolunteerId,
             $completedLat,
             $completedLon,
-            $distanceToTarget
+            $distanceToTarget,
+            $completionMethod
         );
         if (!$completed) {
             Router::json(['error' => 'Заявка уже завершена или более не находится в работе'], 400);
@@ -426,17 +465,20 @@ class HelpRequestController
             VolunteerProfile::addCompletion((int)$req['volunteer_id'], 50);
         }
 
-        Logger::info("Request #{$id} successfully completed. Secret code confirmed" . ($distanceToTarget !== null ? " at {$distanceToTarget}m." : "."));
+        Logger::info("Request #{$id} successfully completed via {$completionMethod}. Secret code confirmed" . ($distanceToTarget !== null ? " at {$distanceToTarget}m." : "."));
 
         $response = [
             'success' => true,
-            'message' => 'Заявка успешно выполнена и подтверждена'
+            'message' => $secretWordOnly
+                ? 'Заявка выполнена и подтверждена кодовым словом подопечного (без GPS).'
+                : 'Заявка успешно выполнена и подтверждена',
+            'completion_method' => $completionMethod
         ];
         if ($distanceToTarget !== null) {
             $response['distance_meters'] = $distanceToTarget;
         }
-        if ($allowNoGpsOverride && $distMeters > 150.0) {
-            $response['verified_by'] = 'secret_word_override';
+        if ($secretWordOnly) {
+            $response['verified_by'] = 'secret_word';
         }
 
         Router::json($response);

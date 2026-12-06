@@ -178,6 +178,7 @@ class AuthController
             'success' => true,
             'message' => 'Пароль изменён. Остальные устройства вышли из системы.',
             'token' => $token,
+            'csrf_token' => AuthService::csrfTokenFor($token),
             'user' => $withProfile
         ]);
     }
@@ -324,6 +325,34 @@ class AuthController
             Router::json(['error' => 'Пользователь с таким номером уже зарегистрирован'], 400);
         }
 
+        // Validate coordinates before opening a transaction or inserting a user:
+        // a validation error must never leave a half-created account behind.
+        $latProvided = array_key_exists('latitude', $input) && $input['latitude'] !== null && $input['latitude'] !== '';
+        $lonProvided = array_key_exists('longitude', $input) && $input['longitude'] !== null && $input['longitude'] !== '';
+        if ($latProvided !== $lonProvided) {
+            Router::json(['error' => 'Укажите обе GPS-координаты (latitude и longitude) или ни одной'], 400);
+        }
+        if ($latProvided && (!is_numeric($input['latitude']) || !is_numeric($input['longitude']))) {
+            Router::json(['error' => 'GPS-координаты должны быть числами'], 400);
+        }
+        $profileLat = $latProvided ? (float)$input['latitude'] : null;
+        $profileLon = $lonProvided ? (float)$input['longitude'] : null;
+        if ($profileLat !== null && ($profileLat < -90.0 || $profileLat > 90.0)) {
+            Router::json(['error' => 'Широта должна быть в диапазоне -90..90'], 400);
+        }
+        if ($profileLon !== null && ($profileLon < -180.0 || $profileLon > 180.0)) {
+            Router::json(['error' => 'Долгота должна быть в диапазоне -180..180'], 400);
+        }
+
+        $regionCode = RegionService::normalize(
+            isset($input['region_code']) ? (string)$input['region_code'] : null,
+            $profileLat,
+            $profileLon
+        );
+        $regionCenter = RegionService::center($regionCode);
+        $profileLat = $profileLat ?? $regionCenter['lat'];
+        $profileLon = $profileLon ?? $regionCenter['lon'];
+
         $pdo = \App\Core\Database::getConnection();
         try {
             $pdo->beginTransaction();
@@ -335,17 +364,6 @@ class AuthController
                 'password_hash' => password_hash($password, PASSWORD_DEFAULT)
             ]);
 
-            // Country-wide: region is explicit or derived from coordinates (nearest regional centre).
-            $profileLat = isset($input['latitude']) && is_numeric($input['latitude']) ? (float)$input['latitude'] : null;
-            $profileLon = isset($input['longitude']) && is_numeric($input['longitude']) ? (float)$input['longitude'] : null;
-            $regionCode = RegionService::normalize(
-                isset($input['region_code']) ? (string)$input['region_code'] : null,
-                $profileLat,
-                $profileLon
-            );
-            $regionCenter = RegionService::center($regionCode);
-            $profileLat = $profileLat ?? $regionCenter['lat'];
-            $profileLon = $profileLon ?? $regionCenter['lon'];
             $birthYear = (int)($input['birth_year'] ?? 1950);
             if ($birthYear < 1900 || $birthYear > (int)date('Y')) {
                 $birthYear = 1950;

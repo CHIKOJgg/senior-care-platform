@@ -29,6 +29,7 @@ $suites = [
     'tests/test_api_requests.php',
     'tests/test_security_headers.php',
     'tests/test_auth_security.php',
+    'tests/test_csrf_protection.php',
     'tests/test_privacy.php',
     'tests/test_badge.php',
     'tests/test_rehabilitation_materials.php',

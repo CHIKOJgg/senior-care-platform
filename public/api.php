@@ -98,6 +98,7 @@ $router->get('/api/coordinator/pending-volunteers', [CoordinatorController::clas
 $router->post('/api/coordinator/verify-volunteer/{id}', [CoordinatorController::class, 'verifyVolunteer']);
 $router->post('/api/coordinator/reject-volunteer/{id}', [CoordinatorController::class, 'rejectVolunteer']);
 $router->get('/api/coordinator/requests', [CoordinatorController::class, 'allRequests']);
+$router->get('/api/coordinator/requests/{id}/candidates', [CoordinatorController::class, 'requestCandidates']);
 $router->post('/api/coordinator/requests/{id}/status', [CoordinatorController::class, 'updateRequestStatus']);
 $router->post('/api/coordinator/alerts', [CoordinatorController::class, 'createAlert']);
 $router->delete('/api/coordinator/alerts/{id}', [CoordinatorController::class, 'deleteAlert']);
@@ -149,12 +150,38 @@ if ($method === 'OPTIONS') {
         header('Access-Control-Allow-Origin: ' . $corsOrigin);
     }
     header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
-    $allowedHeaders = 'Content-Type, Authorization, X-Auth-Token';
+    $allowedHeaders = 'Content-Type, Authorization, X-Auth-Token, X-CSRF-Token';
     if (\App\Services\AuthService::isDemoAuthAllowed()) {
         $allowedHeaders .= ', X-Demo-User';
     }
     header('Access-Control-Allow-Headers: ' . $allowedHeaders);
     exit(0);
+}
+
+// CSRF guard for cookie-authenticated mutations. Bearer/header clients are not
+// vulnerable to browser CSRF and keep working unchanged.
+$method = strtoupper((string)$method);
+$cookieToken = $_COOKIE['auth_token'] ?? '';
+$authHeader = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
+$hasHeaderAuth = preg_match('/Bearer\s+\S+/i', (string)$authHeader) === 1
+    || !empty($_SERVER['HTTP_X_AUTH_TOKEN']);
+if (!in_array($method, ['GET', 'HEAD', 'OPTIONS'], true)
+    && !$hasHeaderAuth
+    && is_string($cookieToken)
+    && $cookieToken !== ''
+) {
+    $path = (string)(parse_url($uri, PHP_URL_PATH) ?: '/');
+    $exempt = ['/api/auth/login', '/api/auth/register', '/api/auth/device', '/api/auth/reset-password'];
+    if (!in_array(rtrim($path, '/'), $exempt, true)) {
+        $presented = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
+        if (!\App\Services\AuthService::verifyCsrfToken($cookieToken, is_string($presented) ? $presented : null)) {
+            http_response_code(403);
+            header('Content-Type: application/json; charset=utf-8');
+            header('X-Content-Type-Options: nosniff');
+            echo json_encode(['error' => 'CSRF token missing or invalid', 'code' => 'CSRF_INVALID'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+    }
 }
 
 // Dispatch. Any unhandled exception must produce a clean JSON 500 (no stack trace / path leakage).

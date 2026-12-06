@@ -75,6 +75,7 @@ if ($autoLoginEnabled && $sessionUser === null && !$hasAuthCookie && $requestUri
                     'secure' => \App\Services\AuthService::cookieSecure(),
                     'samesite' => 'Lax',
                 ]);
+                $authToken = $deviceToken;
                 $sessionUser = $profile;
             }
         }
@@ -1353,6 +1354,30 @@ $sessionRoleName = $isAuthed ? ($roleNames[$roleCode] ?? $roleCode) : '';
     </div>
 </div>
 
+<!-- Request Candidates Modal -->
+<div id="request-candidates-modal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="candidatesModalTitle">
+    <div class="modal-dialog" style="max-width: 720px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+            <h3 id="candidatesModalTitle" style="display: flex; align-items: center; gap: 8px;">
+                <svg class="ui-icon ui-icon-md" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+                    <circle cx="9" cy="7" r="4"/>
+                    <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
+                    <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+                </svg>
+                <span>Кандидаты по заявке</span>
+            </h3>
+            <button type="button" class="btn btn-outline btn-xs" onclick="closeRequestCandidatesModal()" aria-label="Закрыть">&times;</button>
+        </div>
+        <div id="requestCandidatesBody">
+            <p style="color: var(--text-muted);">Загрузка кандидатов...</p>
+        </div>
+        <div style="margin-top: 16px; text-align: right;">
+            <button type="button" class="btn btn-outline" onclick="closeRequestCandidatesModal()">Закрыть</button>
+        </div>
+    </div>
+</div>
+
 <!-- Volunteer Digital Badge Modal -->
 <div id="volunteer-badge-modal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="badgeModalTitle">
     <div class="modal-dialog" style="max-width: 460px; text-align: center;">
@@ -1439,7 +1464,7 @@ $sessionRoleName = $isAuthed ? ($roleNames[$roleCode] ?? $roleCode) : '';
 <?php endif; ?>
 
 <div id="a11yLiveRegion" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
-<script>window.APP_CONFIG = <?php echo json_encode(['mode' => 'app', 'role' => $viewRole ?? 'guest', 'roleCode' => $roleCode, 'regionCode' => $profileRegion, 'demoAutologin' => false], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP); ?>;</script>
+<script>window.APP_CONFIG = <?php echo json_encode(['mode' => 'app', 'role' => $viewRole ?? 'guest', 'roleCode' => $roleCode, 'regionCode' => $profileRegion, 'csrfToken' => $authToken !== '' ? \App\Services\AuthService::csrfTokenFor($authToken) : '', 'demoAutologin' => false], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP); ?>;</script>
 <script src="/js/speech.js?v=<?php echo @filemtime(__DIR__ . '/js/speech.js') ?: time(); ?>"></script>
 <script src="/js/app.js?v=<?php echo @filemtime(__DIR__ . '/js/app.js') ?: time(); ?>"></script>
 </body>

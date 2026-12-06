@@ -62,6 +62,7 @@ try {
             'completed_lat' => 'DOUBLE NULL',
             'completed_lon' => 'DOUBLE NULL',
             'distance_to_target' => 'DOUBLE NULL',
+            'completion_method' => 'VARCHAR(32) NULL',
             'is_overdue' => 'INT DEFAULT 0',
             'assigned_at' => 'DATETIME NULL',
             'failed_attempts' => 'INT DEFAULT 0',

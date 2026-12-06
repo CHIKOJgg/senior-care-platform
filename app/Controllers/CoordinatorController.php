@@ -8,6 +8,7 @@ use App\Core\Router;
 use App\Core\Logger;
 use App\Services\AuthService;
 use App\Models\HelpRequest;
+use App\Models\RequestCandidate;
 use App\Models\VolunteerProfile;
 use App\Models\FraudAlert;
 use App\Models\SosAlert;
@@ -510,6 +511,25 @@ class CoordinatorController
             'region_name' => $region !== null ? RegionService::name($region) : null,
             'count' => count($requests),
             'data' => $requests
+        ]);
+    }
+
+    public function requestCandidates(string $id): void
+    {
+        AuthService::requireAuth(['admin', 'coordinator']);
+        $reqId = (int)$id;
+        $req = HelpRequest::find($reqId);
+        if (!$req) {
+            Router::json(['error' => 'Заявка не найдена'], 404);
+        }
+        $this->requireRequestScope($req, $this->scopeRegion());
+
+        $rows = RequestCandidate::getForRequest($reqId);
+        Router::json([
+            'success' => true,
+            'request_id' => $reqId,
+            'count' => count($rows),
+            'data' => $rows,
         ]);
     }
 
