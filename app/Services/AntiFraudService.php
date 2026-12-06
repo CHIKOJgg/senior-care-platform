@@ -6,6 +6,9 @@ namespace App\Services;
 
 use App\Core\Logger;
 
+require_once __DIR__ . '/../Core/Logger.php';
+require_once __DIR__ . '/AiClient.php';
+
 class AntiFraudService
 {
     private static array $stopPatterns = [
