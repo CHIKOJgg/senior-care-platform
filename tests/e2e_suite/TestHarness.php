@@ -272,6 +272,9 @@ class TestHarness
         if ($skills !== null) {
             $payload['skills'] = $skills;
         }
+        if ($roleId === 2) {
+            $payload['birth_date'] = '1990-01-01';
+        }
         $res = $this->apiCall('POST', '/api/auth/register', $payload);
         return [
             'phone' => $phone,

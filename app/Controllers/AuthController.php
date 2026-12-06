@@ -321,6 +321,35 @@ class AuthController
             Router::json(['error' => 'Пароль должен содержать от 8 до 72 символов'], 400);
         }
 
+        // Volunteers may visit a senior at home, so they must be adults. The
+        // date is required for new volunteers; legacy profiles with NULL stay
+        // readable but new under-18 registrations are rejected.
+        $birthDate = null;
+        if ($roleId === 2) {
+            $birthDate = is_string($input['birth_date'] ?? null) ? trim((string)$input['birth_date']) : '';
+            if ($birthDate === '') {
+                Router::json([
+                    'error' => 'Для регистрации волонтёра укажите дату рождения (birth_date, формат Y-m-d)',
+                    'code' => 'BIRTH_DATE_REQUIRED'
+                ], 400);
+            }
+            $dob = \DateTimeImmutable::createFromFormat('!Y-m-d', $birthDate);
+            $dateErrors = \DateTimeImmutable::getLastErrors();
+            if ($dob === false || ($dateErrors !== false && (($dateErrors['warning_count'] ?? 0) > 0 || ($dateErrors['error_count'] ?? 0) > 0))) {
+                Router::json([
+                    'error' => 'Некорректная дата рождения. Используйте формат Y-m-d',
+                    'code' => 'INVALID_BIRTH_DATE'
+                ], 400);
+            }
+            $age = VolunteerProfile::ageFromBirthDate($birthDate);
+            if ($age === null || $age < 18) {
+                Router::json([
+                    'error' => 'Волонтёром можно стать только с 18 лет',
+                    'code' => 'AGE_RESTRICTED'
+                ], 400);
+            }
+        }
+
         if (User::findByPhone($phone)) {
             Router::json(['error' => 'Пользователь с таким номером уже зарегистрирован'], 400);
         }
@@ -394,6 +423,7 @@ class AuthController
                     'longitude' => $profileLon,
                     'region_code' => $regionCode,
                     'radius_km' => $radius,
+                    'birth_date' => $birthDate,
                     'skills' => mb_substr(trim((string)($input['skills'] ?? 'помощь по дому, покупка продуктов')), 0, 1000, 'UTF-8'),
                     'completed_tasks_count' => 0
                 ]);

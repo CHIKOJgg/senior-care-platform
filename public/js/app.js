@@ -828,6 +828,14 @@ async function loadElderlyRequests() {
                                 <strong style="font-size: 1.1em;">${escapeHtml(req.title)}</strong>
                                 ${statusBadge}
                                 <p style="margin: 6px 0; color: var(--text-muted);">${escapeHtml(req.description || '')}</p>
+                                ${req.purchase_list ? `
+                                    <p style="margin: 6px 0; padding: 8px 10px; background: var(--card-subtle); border-radius: 8px; font-size: 0.9em;">
+                                        <strong>Покупки:</strong> ${escapeHtml(req.purchase_list)}
+                                        ${req.purchase_budget ? ` • бюджет ${Number(req.purchase_budget).toFixed(2)} BYN` : ''}
+                                        ${req.purchase_spent ? ` • потрачено ${Number(req.purchase_spent).toFixed(2)} BYN` : ''}
+                                        ${Number(req.receipt_confirmed) === 1 ? ' • чек подтвержден' : (Number(req.receipt_required) === 1 ? ' • чек ожидается' : '')}
+                                    </p>
+                                ` : ''}
                                 <p style="font-size: 0.9em; color: var(--text-muted); display: flex; align-items: center; gap: 4px;">
                                     ${Icons.mapPin} <span>${escapeHtml(req.address)} • Дата: ${escapeHtml(req.created_at)}</span>
                                 </p>
@@ -1092,7 +1100,10 @@ async function loadAllVolunteers(filter = 'all', minRating = null) {
                             <strong>${escapeHtml(v.name)}</strong>
                             <div style="margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px;">${docStatus} ${policeStatus}</div>
                         </td>
-                        <td>${escapeHtml(v.phone)}</td>
+                        <td>
+                            ${escapeHtml(v.phone)}
+                            ${v.birth_date ? `<div style="margin-top: 4px; font-size: 0.8em; color: var(--text-muted);">Дата рождения: ${escapeHtml(v.birth_date)}</div>` : '<div style="margin-top: 4px; font-size: 0.8em; color: var(--text-muted);">Дата рождения не указана</div>'}
+                        </td>
                         <td>${escapeHtml(v.skills || 'Базовые')}</td>
                         <td><span style="display: inline-flex; align-items: center; gap: 4px;">${Icons.star} ${v.rating}</span> (${v.completed_tasks_count} заданий)</td>
                         <td>
@@ -1587,7 +1598,10 @@ async function loadAdminRequests(status = 'all', region = null) {
                             <strong>${escapeHtml(req.elderly_name)}</strong><br>
                             <span style="font-size: 0.85em; color: var(--text-muted);">${escapeHtml(req.address)}${req.region_name ? ' • ' + escapeHtml(req.region_name) : ''} (${escapeHtml(req.elderly_phone)})</span>
                         </td>
-                        <td>${escapeHtml(req.description || req.title)}</td>
+                        <td>
+                            ${escapeHtml(req.description || req.title)}
+                            ${req.purchase_list ? `<div style="margin-top: 6px; font-size: 0.85em; color: var(--text-muted);"><strong>Покупки:</strong> ${escapeHtml(req.purchase_list)}${req.purchase_budget ? ` • бюджет ${Number(req.purchase_budget).toFixed(2)} BYN` : ''}${req.purchase_spent ? ` • потрачено ${Number(req.purchase_spent).toFixed(2)} BYN` : ''}${Number(req.receipt_confirmed) === 1 ? ' • чек подтвержден' : (Number(req.receipt_required) === 1 ? ' • чек ожидается' : '')}</div>` : ''}
+                        </td>
                         <td><span class="secret-code-pill">${escapeHtml(req.secret_code)}</span></td>
                         <td>${req.volunteer_name ? `<strong>${escapeHtml(req.volunteer_name)}</strong>` : '<span style="color: var(--text-muted);">Не назначен</span>'}</td>
                         <td><span class="badge ${badgeClass}">${statusName}</span></td>
@@ -1824,12 +1838,19 @@ async function loadVolunteerActiveTasks() {
                             <strong style="font-size: 1.1em;">${escapeHtml(req.title)}</strong>
                             <span class="badge badge-warning" style="margin-left: 8px;">${Icons.clock} В работе</span>
                             <p style="margin: 6px 0; color: var(--text-muted);">${escapeHtml(req.description || '')}</p>
+                            ${req.purchase_list ? `
+                                <p style="margin: 6px 0; padding: 8px 10px; background: var(--card-subtle); border-radius: 8px; font-size: 0.92em;">
+                                    <strong>Покупки:</strong> ${escapeHtml(req.purchase_list)}
+                                    ${req.purchase_budget ? ` • Сумма: ${Number(req.purchase_budget).toFixed(2)} BYN` : ''}
+                                    ${Number(req.receipt_required) === 1 ? ' • Чек обязателен' : ''}
+                                </p>
+                            ` : ''}
                             <p style="font-size: 0.9em; color: var(--text-muted); display: flex; align-items: center; gap: 4px;">
                                 ${Icons.mapPin} <span>${escapeHtml(req.address)} • Подопечный: <strong>${escapeHtml(req.elderly_name)}</strong> (${escapeHtml(req.elderly_phone)})</span>
                             </p>
                         </div>
                         <div>
-                            <button class="btn btn-success" style="font-size: 1.05em; padding: 0 18px;" onclick="completeRequestPrompt(${req.id})">
+                            <button class="btn btn-success" style="font-size: 1.05em; padding: 0 18px;" onclick="completeRequestPrompt(${req.id}, '', ${Number(req.receipt_required) === 1})">
                                 ${Icons.check} Завершить (ввести код)
                             </button>
                         </div>
@@ -1882,7 +1903,7 @@ async function loadVolunteerRequests() {
         list.innerHTML = items.map(req => {
             let actionBtn = `<button class="btn btn-primary btn-sm" onclick="acceptRequest(${req.id})">${Icons.volunteer} Взять заявку</button>`;
             if (req.status === 'in_progress') {
-                actionBtn = `<button class="btn btn-success btn-sm" onclick="completeRequestPrompt(${req.id})">${Icons.check} Завершить (Код)</button>`;
+                actionBtn = `<button class="btn btn-success btn-sm" onclick="completeRequestPrompt(${req.id}, '', ${Number(req.receipt_required) === 1})">${Icons.check} Завершить (Код)</button>`;
             }
 
             return `
@@ -2009,7 +2030,7 @@ async function acceptRequest(id) {
 // =========================================================================
 let currentCompletingRequestId = null;
 
-function openCompleteModal(id, addressHint = '') {
+function openCompleteModal(id, addressHint = '', receiptRequired = false) {
     currentCompletingRequestId = id;
     const modal = document.getElementById('geo-complete-modal');
     const reqIdInput = document.getElementById('geoCompleteRequestId');
@@ -2018,6 +2039,13 @@ function openCompleteModal(id, addressHint = '') {
     const errorBox = document.getElementById('geoDistanceErrorBox');
     const errorText = document.getElementById('geoDistanceErrorText');
     const confirmBtn = document.getElementById('confirmGeoCompleteBtn');
+    const purchaseFields = document.getElementById('geoPurchaseFields');
+    const purchaseSpent = document.getElementById('geoPurchaseSpent');
+    const receiptConfirmed = document.getElementById('geoReceiptConfirmed');
+
+    if (purchaseFields) purchaseFields.style.display = receiptRequired ? 'block' : 'none';
+    if (purchaseSpent) purchaseSpent.value = '';
+    if (receiptConfirmed) receiptConfirmed.checked = false;
 
     if (reqIdInput) reqIdInput.value = id;
     if (secretInput) {
@@ -2142,6 +2170,11 @@ async function submitGeoComplete() {
 
     try {
         const payload = { secret_code: secretCode, latitude: lat, longitude: lon };
+        const purchaseFields = document.getElementById('geoPurchaseFields');
+        if (purchaseFields && purchaseFields.style.display !== 'none') {
+            payload.purchase_spent = document.getElementById('geoPurchaseSpent')?.value || null;
+            payload.receipt_confirmed = Boolean(document.getElementById('geoReceiptConfirmed')?.checked);
+        }
         const res = await authFetch(`/api/requests/${id}/complete`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -2222,10 +2255,16 @@ async function submitCodeOnlyComplete() {
     }
 
     try {
+        const payload = { secret_code: secretCode, secret_word_only: true };
+        const purchaseFields = document.getElementById('geoPurchaseFields');
+        if (purchaseFields && purchaseFields.style.display !== 'none') {
+            payload.purchase_spent = document.getElementById('geoPurchaseSpent')?.value || null;
+            payload.receipt_confirmed = Boolean(document.getElementById('geoReceiptConfirmed')?.checked);
+        }
         const res = await authFetch(`/api/requests/${id}/complete`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ secret_code: secretCode, secret_word_only: true })
+            body: JSON.stringify(payload)
         });
         const data = await res.json();
 
@@ -2335,6 +2374,9 @@ function initForms() {
             const address = document.getElementById('requestAddress')?.value
                 || document.getElementById('requestRegion')?.selectedOptions?.[0]?.textContent?.trim()
                 || 'Республика Беларусь';
+            const purchaseList = document.getElementById('requestPurchaseList')?.value.trim() || '';
+            const purchaseBudgetRaw = document.getElementById('requestPurchaseBudget')?.value;
+            const receiptRequired = Boolean(document.getElementById('requestReceiptRequired')?.checked);
 
             if (!desc) {
                 alert('Пожалуйста, укажите или надиктуйте, какая помощь вам нужна.');
@@ -2397,6 +2439,9 @@ function initForms() {
                         region_code: regionCode,
                         title: desc.substring(0, 60),
                         description: desc,
+                        purchase_list: purchaseList || null,
+                        purchase_budget: purchaseBudgetRaw !== '' ? Number(purchaseBudgetRaw) : null,
+                        receipt_required: receiptRequired,
                         address: address,
                         latitude: reqLat,
                         longitude: reqLon

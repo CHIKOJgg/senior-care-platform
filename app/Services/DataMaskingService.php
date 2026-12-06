@@ -180,7 +180,12 @@ class DataMaskingService
             $request['secret_code'],
             $request['volunteer_feedback'],
             $request['latitude'],
-            $request['longitude']
+            $request['longitude'],
+            $request['purchase_list'],
+            $request['purchase_budget'],
+            $request['receipt_required'],
+            $request['purchase_spent'],
+            $request['receipt_confirmed']
         );
 
         return $request;

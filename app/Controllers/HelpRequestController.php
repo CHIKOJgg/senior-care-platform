@@ -170,6 +170,25 @@ class HelpRequestController
         $title = is_string($input['title'] ?? null) ? trim($input['title']) : '';
         $description = is_string($input['description'] ?? null) ? trim($input['description']) : '';
         $address = is_string($input['address'] ?? null) ? trim($input['address']) : '';
+        $purchaseList = is_string($input['purchase_list'] ?? null) ? trim((string)$input['purchase_list']) : '';
+        $purchaseBudget = null;
+        $purchaseBudgetRaw = $input['purchase_budget'] ?? null;
+        if ($purchaseBudgetRaw !== null && $purchaseBudgetRaw !== '') {
+            if (!is_numeric($purchaseBudgetRaw)) {
+                Router::json(['error' => 'Сумма на покупки должна быть числом'], 400);
+            }
+            $purchaseBudget = round((float)$purchaseBudgetRaw, 2);
+            if ($purchaseBudget < 0 || $purchaseBudget > 10000) {
+                Router::json(['error' => 'Сумма на покупки должна быть от 0 до 10000 BYN'], 400);
+            }
+        }
+        $receiptRequired = !empty($input['receipt_required']) ? 1 : 0;
+        if ($purchaseList !== '' || ($purchaseBudget !== null && $purchaseBudget > 0)) {
+            // Purchases need a receipt by default; this is a policy guard, not
+            // a payment integration.
+            $receiptRequired = 1;
+        }
+        $purchaseList = mb_substr($purchaseList, 0, 2000, 'UTF-8');
 
         if (!\App\Models\Category::find($categoryId)) {
             Router::json(['error' => 'Выбранная категория помощи не найдена'], 400);
@@ -229,6 +248,9 @@ class HelpRequestController
             'category_id' => $categoryId,
             'title' => $title,
             'description' => $description,
+            'purchase_list' => $purchaseList !== '' ? $purchaseList : null,
+            'purchase_budget' => $purchaseBudget,
+            'receipt_required' => $receiptRequired,
             'latitude' => $lat,
             'longitude' => $lon,
             'region_code' => $regionCode,
@@ -298,6 +320,17 @@ class HelpRequestController
             Logger::security("Unverified volunteer #{$volunteerId} tried to accept request #{$id}");
             Router::json([
                 'error' => 'Вы не можете брать заявки: ваш профиль волонтёра ещё не прошёл верификацию администратором/координатором.'
+            ], 403);
+        }
+
+        $adult = VolunteerProfile::isAdult($volunteer['birth_date'] ?? null);
+        if ($adult !== true) {
+            Logger::security("Volunteer #{$volunteerId} blocked from accepting request #{$id}: age check failed");
+            Router::json([
+                'error' => $adult === null
+                    ? 'Дата рождения не указана. Обратитесь к координатору для проверки возраста.'
+                    : 'Домашние визиты доступны волонтёрам с 18 лет.',
+                'code' => $adult === null ? 'BIRTH_DATE_REQUIRED' : 'AGE_RESTRICTED'
             ], 403);
         }
 
@@ -383,6 +416,34 @@ class HelpRequestController
             ], 400);
         }
 
+        // Purchases need an explicit amount and a receipt confirmation before
+        // the visit can be closed. The money itself stays offline.
+        $purchaseSpent = null;
+        $receiptConfirmed = filter_var($input['receipt_confirmed'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        if (array_key_exists('purchase_spent', $input) && $input['purchase_spent'] !== null && $input['purchase_spent'] !== '') {
+            if (!is_numeric($input['purchase_spent'])) {
+                Router::json(['error' => 'Фактическая сумма расходов должна быть числом'], 400);
+            }
+            $purchaseSpent = round((float)$input['purchase_spent'], 2);
+            if ($purchaseSpent < 0 || $purchaseSpent > 100000) {
+                Router::json(['error' => 'Некорректная фактическая сумма расходов'], 400);
+            }
+        }
+        if ((int)($req['receipt_required'] ?? 0) === 1) {
+            if ($purchaseSpent === null) {
+                Router::json([
+                    'error' => 'Укажите фактически потраченную сумму по чеку',
+                    'code' => 'PURCHASE_SPENT_REQUIRED'
+                ], 400);
+            }
+            if (!$receiptConfirmed) {
+                Router::json([
+                    'error' => 'Подтвердите, что чек передан подопечному',
+                    'code' => 'RECEIPT_REQUIRED'
+                ], 400);
+            }
+        }
+
         // A volunteer may explicitly confirm by the senior's secret word when
         // GPS is unavailable. This is an auditable fallback, not fake GPS:
         // no coordinates or distance are stored, and completion_method records
@@ -454,7 +515,9 @@ class HelpRequestController
             $completedLat,
             $completedLon,
             $distanceToTarget,
-            $completionMethod
+            $completionMethod,
+            $purchaseSpent,
+            $receiptConfirmed
         );
         if (!$completed) {
             Router::json(['error' => 'Заявка уже завершена или более не находится в работе'], 400);
@@ -476,6 +539,12 @@ class HelpRequestController
         ];
         if ($distanceToTarget !== null) {
             $response['distance_meters'] = $distanceToTarget;
+        }
+        if ($purchaseSpent !== null) {
+            $response['purchase_spent'] = $purchaseSpent;
+        }
+        if ($receiptConfirmed) {
+            $response['receipt_confirmed'] = true;
         }
         if ($secretWordOnly) {
             $response['verified_by'] = 'secret_word';

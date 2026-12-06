@@ -445,6 +445,17 @@ class CoordinatorController
         $uid = (int)$id;
         $vp = $this->requireVolunteerScope($uid, $this->scopeRegion());
 
+        $adult = VolunteerProfile::isAdult($vp['birth_date'] ?? null);
+        if ($adult !== true) {
+            Logger::security("Volunteer #{$uid} verification blocked: age check failed");
+            Router::json([
+                'error' => $adult === null
+                    ? 'Укажите дату рождения волонтёра перед верификацией.'
+                    : 'Нельзя верифицировать волонтёра младше 18 лет.',
+                'code' => $adult === null ? 'BIRTH_DATE_REQUIRED' : 'AGE_RESTRICTED'
+            ], 403);
+        }
+
         VolunteerProfile::update($uid, [
             'is_verified' => 1,
             'verification_status' => 'VERIFIED'

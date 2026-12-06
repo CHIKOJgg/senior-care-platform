@@ -59,6 +59,11 @@ try {
     if ($tableExists('help_requests')) {
         $hrCols = $getColumns('help_requests');
         $hrAdditions = [
+            'purchase_list' => 'TEXT NULL',
+            'purchase_budget' => 'DECIMAL(10,2) NULL',
+            'receipt_required' => 'TINYINT(1) DEFAULT 0',
+            'purchase_spent' => 'DECIMAL(10,2) NULL',
+            'receipt_confirmed' => 'TINYINT(1) DEFAULT 0',
             'completed_lat' => 'DOUBLE NULL',
             'completed_lon' => 'DOUBLE NULL',
             'distance_to_target' => 'DOUBLE NULL',
@@ -108,6 +113,7 @@ try {
             'badge_token' => 'VARCHAR(255) NULL',
             'badge_expires_at' => 'DATETIME NULL',
             'region_code' => "VARCHAR(32) DEFAULT 'MINSK_CITY'",
+            'birth_date' => 'DATE NULL',
             'is_restricted' => 'INT DEFAULT 0',
             'restriction_reason' => 'VARCHAR(255) NULL',
             'restricted_at' => 'DATETIME NULL',

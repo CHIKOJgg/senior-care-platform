@@ -182,7 +182,9 @@ class HelpRequest extends Model
         ?float $lat,
         ?float $lon,
         ?float $distanceToTarget,
-        string $completionMethod = 'gps'
+        string $completionMethod = 'gps',
+        ?float $purchaseSpent = null,
+        bool $receiptConfirmed = false
     ): bool {
         $db = Database::getConnection();
         $sql = "
@@ -194,7 +196,9 @@ class HelpRequest extends Model
                 completed_lat = :lat,
                 completed_lon = :lon,
                 distance_to_target = :distance,
-                completion_method = :completion_method
+                completion_method = :completion_method,
+                purchase_spent = :purchase_spent,
+                receipt_confirmed = :receipt_confirmed
             WHERE id = :id AND status = 'in_progress'
         ";
         $params = [
@@ -203,6 +207,8 @@ class HelpRequest extends Model
             'lon' => $lon,
             'distance' => $distanceToTarget,
             'completion_method' => $completionMethod,
+            'purchase_spent' => $purchaseSpent,
+            'receipt_confirmed' => $receiptConfirmed ? 1 : 0,
             'id' => $id,
         ];
         if ($volunteerId !== null) {

@@ -23,6 +23,7 @@ require_once __DIR__ . '/../app/Core/Database.php';
 require_once __DIR__ . '/../app/Core/Model.php';
 require_once __DIR__ . '/../app/Core/Logger.php';
 require_once __DIR__ . '/../app/Core/RateLimiter.php';
+require_once __DIR__ . '/../app/Core/MetricsService.php';
 require_once __DIR__ . '/../app/Models/Role.php';
 require_once __DIR__ . '/../app/Models/User.php';
 require_once __DIR__ . '/../app/Models/ElderlyProfile.php';
@@ -45,6 +46,7 @@ use App\Services\AuthService;
 use App\Services\PasswordResetService;
 use App\Core\RateLimiter;
 use App\Core\Database;
+use App\Core\MetricsService;
 use App\Models\User;
 use App\Models\HelpRequest;
 use App\Models\VolunteerProfile;
@@ -140,6 +142,24 @@ assertTest('Spaced-out keyword does not bypass anti-fraud', $spacedCheck['risk_l
 
 $homoglyphCheck = AntiFraudService::analyze('сvv');
 assertTest('Cyrillic/Latin homoglyph does not bypass anti-fraud', $homoglyphCheck['risk_level'] === 'danger');
+
+MetricsService::recordAntiFraudResult('danger', ['код из смс']);
+$metricsOutput = MetricsService::render();
+assertTest(
+    'Anti-fraud metrics expose aggregate risk counters',
+    str_contains($metricsOutput, 'app_antifraud_checks_total{risk_level="danger"}')
+);
+assertTest(
+    'Anti-fraud metrics expose dictionary pattern counters',
+    str_contains($metricsOutput, 'app_antifraud_pattern_matches_total{pattern="код из смс"}')
+);
+
+$adultBirthDate = (new DateTimeImmutable('-20 years'))->format('Y-m-d');
+$minorBirthDate = (new DateTimeImmutable('-16 years'))->format('Y-m-d');
+assertTest('Adult volunteer date passes age check', VolunteerProfile::isAdult($adultBirthDate) === true);
+assertTest('Underage volunteer date fails age check', VolunteerProfile::isAdult($minorBirthDate) === false);
+assertTest('Malformed birth date fails closed', VolunteerProfile::isAdult('not-a-date') === false);
+assertTest('Legacy empty birth date is not treated as underage', VolunteerProfile::isAdult(null) === null);
 
 echo "\n[TEST SUITE 4] User Model & Profile Integration:\n";
 $elderlyUser = User::getWithProfile(1);

@@ -219,17 +219,30 @@ class VolunteerController
             ], 422);
         }
 
+        $claimBirthDate = $res['claims']['birth_date'] ?? null;
+        if ($claimBirthDate !== null && VolunteerProfile::isAdult((string)$claimBirthDate) === false) {
+            Router::json([
+                'success' => false,
+                'error' => 'AGE_RESTRICTED',
+                'message' => 'Домашние визиты доступны волонтёрам с 18 лет.'
+            ], 422);
+        }
+
         // Update profile in database. A fresh identity check always returns the
         // volunteer to moderation; previously granted access must not survive it.
         $vp = VolunteerProfile::find($userId);
         if ($vp) {
-            VolunteerProfile::update($userId, [
+            $update = [
                 'id_provider' => $res['provider'] ?? $providerName,
                 'id_provider_user_id' => $res['personal_number_hash'] ?? null,
                 'passport_masked' => $res['personal_number_masked'] ?? null,
                 'verification_status' => 'PENDING',
                 'is_verified' => 0,
-            ]);
+            ];
+            if ($claimBirthDate !== null && $claimBirthDate !== '') {
+                $update['birth_date'] = (string)$claimBirthDate;
+            }
+            VolunteerProfile::update($userId, $update);
         }
 
         Logger::info("Volunteer #{$userId} verified identity via provider '{$providerName}'");

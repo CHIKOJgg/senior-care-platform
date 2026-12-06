@@ -563,6 +563,20 @@ $sessionRoleName = $isAuthed ? ($roleNames[$roleCode] ?? $roleCode) : '';
                         <textarea id="requestDescription" class="form-control" placeholder="Например: купите, пожалуйста, молоко и хлеб..."></textarea>
                     </div>
                     <div class="form-group">
+                        <label class="form-label" for="requestPurchaseList">Список покупок (если нужны продукты или лекарства):</label>
+                        <textarea id="requestPurchaseList" class="form-control" placeholder="Например: молоко 1 л, хлеб, творог 2 упаковки" maxlength="2000"></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="requestPurchaseBudget">Сумма на покупки, BYN (необязательно):</label>
+                        <input type="number" id="requestPurchaseBudget" class="form-control" min="0" max="10000" step="0.01" inputmode="decimal" placeholder="Например: 25.00">
+                    </div>
+                    <div class="form-group">
+                        <label class="checkbox-label" for="requestReceiptRequired" style="display: flex; align-items: center; gap: 10px; cursor: pointer;">
+                            <input type="checkbox" id="requestReceiptRequired" style="width: 24px; height: 24px; min-width: 24px;">
+                            <span>Нужен чек за покупки</span>
+                        </label>
+                    </div>
+                    <div class="form-group">
                         <label class="form-label" for="requestRegion">Регион Республики Беларусь:</label>
                         <select id="requestRegion" class="form-control">
                             <?php foreach ($regionsList as $rg): ?>
@@ -594,7 +608,7 @@ $sessionRoleName = $isAuthed ? ($roleNames[$roleCode] ?? $roleCode) : '';
                         <svg class="ui-icon ui-icon-md" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                         <span>Заявка отправлена! Ваша безопасность:</span>
                     </h3>
-                    <p>Когда к вам придёт волонтёр, он ОБЯЗАН назвать кодовое слово:</p>
+                    <p>Когда придёт волонтёр, сообщите ему кодовое слово только при личной встрече. Он введёт его в приложении:</p>
                     <span id="displaySecretWord" class="secret-word">Василёк</span>
                     <p style="color: var(--danger-color); font-weight: bold; display: flex; align-items: center; justify-content: center; gap: 6px;">
                         <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
@@ -1317,7 +1331,7 @@ $sessionRoleName = $isAuthed ? ($roleNames[$roleCode] ?? $roleCode) : '';
             <button type="button" class="btn btn-outline btn-xs" id="closeGeoModalBtn" onclick="closeCompleteModal()" aria-label="Закрыть">&times;</button>
         </div>
         <p style="color: var(--text-muted); font-size: 0.9em; margin-bottom: 14px;">
-            Назовите подопечному проверочное слово и зафиксируйте выполнение заявки на месте (радиус дома до 150 м).
+            Попросите подопечного сообщить проверочное слово и введите его. Подтверждайте визит только на месте, в радиусе 150 м.
         </p>
         <form id="geoCompleteForm" onsubmit="event.preventDefault(); submitGeoComplete();">
             <input type="hidden" id="geoCompleteRequestId" value="">
@@ -1332,6 +1346,17 @@ $sessionRoleName = $isAuthed ? ($roleNames[$roleCode] ?? $roleCode) : '';
                 <div id="geoCoordinatesDisplay" style="padding: 10px 14px; background: var(--card-subtle); border: 1px solid var(--border-color); border-radius: 8px; font-family: monospace; font-size: 0.95em;">
                     Определение геолокации...
                 </div>
+            </div>
+
+            <div id="geoPurchaseFields" style="display: none; margin-bottom: 16px; padding: 12px; background: var(--card-subtle); border-radius: 8px;">
+                <div class="form-group" style="margin-bottom: 10px;">
+                    <label class="form-label" for="geoPurchaseSpent">Фактически потрачено, BYN:</label>
+                    <input type="number" id="geoPurchaseSpent" class="form-control" min="0" max="100000" step="0.01" inputmode="decimal" placeholder="Например: 24.90">
+                </div>
+                <label class="checkbox-label" for="geoReceiptConfirmed" style="display: flex; align-items: center; gap: 10px; cursor: pointer;">
+                    <input type="checkbox" id="geoReceiptConfirmed" style="width: 24px; height: 24px; min-width: 24px;">
+                    <span>Чек передан подопечному</span>
+                </label>
             </div>
             
             <!-- Дружелюбный блок оповещения о превышении расстояния -->
