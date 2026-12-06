@@ -1,6 +1,11 @@
 <?php
 declare(strict_types=1);
 
+// Load .env for direct `php -S ... router.php` runs. Docker Compose injects the
+// same variables itself, so existing environment values always win.
+require_once __DIR__ . '/../app/Core/Env.php';
+\App\Core\Env::load();
+
 // If request is targeting API, delegate to API router
 $requestUri = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?: '/';
 $requestUri = rtrim($requestUri, '/');
@@ -658,7 +663,7 @@ $sessionRoleName = $isAuthed ? ($roleNames[$roleCode] ?? $roleCode) : '';
                 
                 <div id="fraudResultBox" style="display: none; margin-top: 16px; padding: 16px; border-radius: 12px; border: 2px solid;"></div>
                 <p style="margin: 14px 0 0 0; font-size: 0.85em; color: var(--text-muted);">
-                    Режим ИИ: встроенный эвристический анализатор (работает без ключа). Переменные <code>AI_*</code> в <code>.env</code> зарезервированы для внешнего провайдера.
+                    Проверка объединяет ИИ-анализ (OpenRouter) и встроенные правила безопасности. Если ИИ временно недоступен, решение принимают локальные правила, поэтому проверка работает всегда.
                 </p>
             </div>
 

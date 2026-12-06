@@ -2304,6 +2304,10 @@ function initForms() {
                 return;
             }
 
+            const originalButtonHtml = runFraudBtn.innerHTML;
+            runFraudBtn.disabled = true;
+            runFraudBtn.textContent = 'Проверяем...';
+
             try {
                 const res = await authFetch('/api/antifraud/check', {
                     method: 'POST',
@@ -2322,16 +2326,29 @@ function initForms() {
                         fraudResultBox.className = 'alert-banner alert-banner-success';
                     }
 
+                    const advice = Array.isArray(r.advice) ? r.advice : [];
+                    const aiSignals = Array.isArray(r.ai_signals) ? r.ai_signals : [];
+                    const aiUsed = !!(r.ai && r.ai.used);
+                    const engineLabel = aiUsed
+                        ? 'ИИ + встроенные правила' + (r.ai.model ? ` (${escapeHtml(r.ai.model)})` : '')
+                        : 'встроенные правила';
+
                     fraudResultBox.innerHTML = `
                         <h4>Вердикт ИИ-детектора:</h4>
                         <p style="margin: 8px 0; font-weight: bold;">${escapeHtml(r.summary)}</p>
+                        ${advice.length ? `<div style="margin: 10px 0;"><strong>Что делать:</strong><ul style="margin: 6px 0 0 20px;">${advice.map(a => `<li>${escapeHtml(a)}</li>`).join('')}</ul></div>` : ''}
                         ${(r.danger_matches || []).map(m => `<p style="display: flex; align-items: center; gap: 6px;">${Icons.cross} <span><strong>Паттерн:</strong> «${escapeHtml(m.pattern)}» — ${escapeHtml(m.advice)}</span></p>`).join('')}
                         ${(r.warning_matches || []).map(m => `<p style="display: flex; align-items: center; gap: 6px;">${Icons.alert} <span><strong>Внимание:</strong> «${escapeHtml(m.pattern)}» — ${escapeHtml(m.advice)}</span></p>`).join('')}
+                        ${aiSignals.length ? `<div style="margin: 10px 0;"><strong>ИИ заметил признаки:</strong><ul style="margin: 6px 0 0 20px;">${aiSignals.map(s => `<li>${escapeHtml(s)}</li>`).join('')}</ul></div>` : ''}
+                        <p style="margin: 12px 0 0 0; font-size: 0.85em; opacity: 0.85;">Движок проверки: ${engineLabel}</p>
                     `;
                     SpeechHelper.speak(r.summary);
                 }
             } catch (e) {
                 alert('Ошибка связи с сервисом антифрода');
+            } finally {
+                runFraudBtn.disabled = false;
+                runFraudBtn.innerHTML = originalButtonHtml;
             }
         });
     }
