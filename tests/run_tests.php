@@ -23,6 +23,7 @@ require_once __DIR__ . '/../app/Core/Database.php';
 require_once __DIR__ . '/../app/Core/Model.php';
 require_once __DIR__ . '/../app/Core/Logger.php';
 require_once __DIR__ . '/../app/Core/RateLimiter.php';
+require_once __DIR__ . '/../app/Core/MetricsService.php';
 require_once __DIR__ . '/../app/Models/Role.php';
 require_once __DIR__ . '/../app/Models/User.php';
 require_once __DIR__ . '/../app/Models/ElderlyProfile.php';
@@ -45,6 +46,7 @@ use App\Services\AuthService;
 use App\Services\PasswordResetService;
 use App\Core\RateLimiter;
 use App\Core\Database;
+use App\Core\MetricsService;
 use App\Models\User;
 use App\Models\HelpRequest;
 use App\Models\VolunteerProfile;
@@ -85,6 +87,36 @@ $volunteers = [
 $ranked = GeoMatchingService::rankVolunteers($request, $volunteers, 10.0);
 assertTest('Closer volunteer gets ranked higher', $ranked[0]['user_id'] === 2);
 
+$nearVolunteer = [
+    'latitude' => 53.9180,
+    'longitude' => 27.5900,
+    'rating' => 5.0,
+    'points' => 100,
+    'user_id' => 101,
+    'radius_km' => 0.1,
+];
+$rankedSmallRadius = GeoMatchingService::rankVolunteers($request, [$nearVolunteer], 5.0);
+assertTest('Volunteer personal radius narrows the global matching radius', count($rankedSmallRadius) === 0);
+
+$nearVolunteer['radius_km'] = 1.0;
+$rankedRadius = GeoMatchingService::rankVolunteers($request, [$nearVolunteer], 5.0);
+assertTest('Volunteer inside personal radius is included', count($rankedRadius) === 1);
+assertTest(
+    'Ranking exposes component scores for candidate snapshots',
+    isset($rankedRadius[0]['distance_score'], $rankedRadius[0]['rating_score'], $rankedRadius[0]['karma_score'])
+);
+
+$rankedZero = GeoMatchingService::rankVolunteers($request, [$nearVolunteer], 0.0);
+assertTest('Zero max radius falls back to a safe default instead of dividing by zero', count($rankedZero) === 1);
+
+$wideRadius = $nearVolunteer;
+$wideRadius['radius_km'] = 50.0;
+$rankedWide = GeoMatchingService::rankVolunteers($request, [$wideRadius], 5.0);
+assertTest(
+    'Personal radius does not inflate the score denominator',
+    abs((float)$rankedRadius[0]['match_score'] - (float)$rankedWide[0]['match_score']) < 0.001
+);
+
 echo "\n[TEST SUITE 2] Security Verification Service:\n";
 $code = SecurityService::generateSecretCode();
 assertTest('Generated secret code is non-empty', !empty($code));
@@ -101,6 +133,33 @@ assertTest('Warning pattern detected', $warningCheck['risk_level'] === 'warning'
 
 $safeCheck = AntiFraudService::analyze('Купите пожалуйста буханку хлеба и пачку гречки');
 assertTest('Benign request marked as safe', $safeCheck['risk_level'] === 'safe');
+
+$zeroWidthCheck = AntiFraudService::analyze("код\u{200B} из смс");
+assertTest('Zero-width obfuscation does not bypass anti-fraud', $zeroWidthCheck['risk_level'] === 'danger');
+
+$spacedCheck = AntiFraudService::analyze('к о д   и з   с м с');
+assertTest('Spaced-out keyword does not bypass anti-fraud', $spacedCheck['risk_level'] === 'danger');
+
+$homoglyphCheck = AntiFraudService::analyze('сvv');
+assertTest('Cyrillic/Latin homoglyph does not bypass anti-fraud', $homoglyphCheck['risk_level'] === 'danger');
+
+MetricsService::recordAntiFraudResult('danger', ['код из смс']);
+$metricsOutput = MetricsService::render();
+assertTest(
+    'Anti-fraud metrics expose aggregate risk counters',
+    str_contains($metricsOutput, 'app_antifraud_checks_total{risk_level="danger"}')
+);
+assertTest(
+    'Anti-fraud metrics expose dictionary pattern counters',
+    str_contains($metricsOutput, 'app_antifraud_pattern_matches_total{pattern="код из смс"}')
+);
+
+$adultBirthDate = (new DateTimeImmutable('-20 years'))->format('Y-m-d');
+$minorBirthDate = (new DateTimeImmutable('-16 years'))->format('Y-m-d');
+assertTest('Adult volunteer date passes age check', VolunteerProfile::isAdult($adultBirthDate) === true);
+assertTest('Underage volunteer date fails age check', VolunteerProfile::isAdult($minorBirthDate) === false);
+assertTest('Malformed birth date fails closed', VolunteerProfile::isAdult('not-a-date') === false);
+assertTest('Legacy empty birth date is not treated as underage', VolunteerProfile::isAdult(null) === null);
 
 echo "\n[TEST SUITE 4] User Model & Profile Integration:\n";
 $elderlyUser = User::getWithProfile(1);
@@ -165,6 +224,12 @@ assertTest('Token verified and payload extracted', $decoded !== null && $decoded
 $tamperedToken = $token . 'tamper';
 $tamperedResult = AuthService::verifyToken($tamperedToken);
 assertTest('Tampered token is rejected', $tamperedResult === null);
+
+$csrfToken = AuthService::csrfTokenFor($token);
+assertTest('CSRF token is derived from the auth token', $csrfToken !== '' && strlen($csrfToken) === 64);
+assertTest('Valid CSRF token is accepted', AuthService::verifyCsrfToken($token, $csrfToken));
+assertTest('CSRF token from another auth token is rejected', !AuthService::verifyCsrfToken($token . 'x', $csrfToken));
+assertTest('Empty CSRF token is rejected', !AuthService::verifyCsrfToken($token, ''));
 
 echo "\n[TEST SUITE 8] Rate Limiter Security:\n";
 $testKey = 'unit_test_limiter_' . time();

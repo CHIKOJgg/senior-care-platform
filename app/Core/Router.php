@@ -89,7 +89,7 @@ class Router
             header('Access-Control-Allow-Origin: ' . $corsOrigin);
         }
         header('Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS');
-        $allowedHeaders = 'Content-Type, Authorization, X-Auth-Token';
+        $allowedHeaders = 'Content-Type, Authorization, X-Auth-Token, X-CSRF-Token';
         if (\App\Services\AuthService::isDemoAuthAllowed()) {
             $allowedHeaders .= ', X-Demo-User';
         }

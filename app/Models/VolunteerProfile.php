@@ -16,7 +16,9 @@ class VolunteerProfile extends Model
         return self::query("SELECT vp.*, u.name, u.phone 
                             FROM volunteer_profiles vp 
                             JOIN users u ON u.id = vp.user_id 
-                            WHERE vp.is_verified = 1");
+                            WHERE vp.is_verified = 1
+                              AND vp.birth_date IS NOT NULL
+                              AND vp.birth_date <= DATE_SUB(CURDATE(), INTERVAL 18 YEAR)");
     }
 
     public static function getPending(): array
@@ -43,6 +45,39 @@ class VolunteerProfile extends Model
     public static function setVerificationStatus(int $userId, int $status): bool
     {
         return self::update($userId, ['is_verified' => $status]);
+    }
+
+    /**
+     * Full years for a Y-m-d birth date. Returns null when the date is absent
+     * and -1 when it is malformed or in the future.
+     */
+    public static function ageFromBirthDate(?string $birthDate): ?int
+    {
+        if ($birthDate === null || trim($birthDate) === '') {
+            return null;
+        }
+
+        $dob = \DateTimeImmutable::createFromFormat('!Y-m-d', trim($birthDate));
+        $errors = \DateTimeImmutable::getLastErrors();
+        if ($dob === false || ($errors !== false && (($errors['warning_count'] ?? 0) > 0 || ($errors['error_count'] ?? 0) > 0))) {
+            return -1;
+        }
+
+        $today = new \DateTimeImmutable('today');
+        if ($dob > $today) {
+            return -1;
+        }
+
+        return $dob->diff($today)->y;
+    }
+
+    public static function isAdult(?string $birthDate, int $minAge = 18): ?bool
+    {
+        $age = self::ageFromBirthDate($birthDate);
+        if ($age === null) {
+            return null;
+        }
+        return $age >= $minAge;
     }
 
     /**

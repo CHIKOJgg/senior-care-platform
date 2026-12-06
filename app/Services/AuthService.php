@@ -88,6 +88,23 @@ class AuthService
     }
 
     /**
+     * Derive a CSRF token from the HttpOnly auth token. The browser can send
+     * this value in a header while the auth token itself stays unreadable to JS.
+     */
+    public static function csrfTokenFor(string $authToken): string
+    {
+        return hash_hmac('sha256', 'csrf:' . $authToken, self::getSecretKey());
+    }
+
+    public static function verifyCsrfToken(string $authToken, ?string $presented): bool
+    {
+        if ($authToken === '' || !is_string($presented) || $presented === '') {
+            return false;
+        }
+        return hash_equals(self::csrfTokenFor($authToken), $presented);
+    }
+
+    /**
      * Verify and decode token
      */
     public static function verifyToken(string $token): ?array

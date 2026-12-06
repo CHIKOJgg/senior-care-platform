@@ -93,6 +93,9 @@ class HelpRequest extends Model
     public static function updateStatus(int $id, string $status): bool
     {
         $data = ['status' => $status, 'completed_at' => $status === 'completed' ? date('Y-m-d H:i:s') : null];
+        if ($status === 'completed') {
+            $data['completion_method'] = 'coordinator_override';
+        }
         if ($status !== 'in_progress') {
             $data['is_overdue'] = 0;
         }
@@ -176,9 +179,12 @@ class HelpRequest extends Model
     public static function completeIfInProgress(
         int $id,
         ?int $volunteerId,
-        float $lat,
-        float $lon,
-        float $distanceToTarget
+        ?float $lat,
+        ?float $lon,
+        ?float $distanceToTarget,
+        string $completionMethod = 'gps',
+        ?float $purchaseSpent = null,
+        bool $receiptConfirmed = false
     ): bool {
         $db = Database::getConnection();
         $sql = "
@@ -189,7 +195,10 @@ class HelpRequest extends Model
                 is_overdue = 0,
                 completed_lat = :lat,
                 completed_lon = :lon,
-                distance_to_target = :distance
+                distance_to_target = :distance,
+                completion_method = :completion_method,
+                purchase_spent = :purchase_spent,
+                receipt_confirmed = :receipt_confirmed
             WHERE id = :id AND status = 'in_progress'
         ";
         $params = [
@@ -197,6 +206,9 @@ class HelpRequest extends Model
             'lat' => $lat,
             'lon' => $lon,
             'distance' => $distanceToTarget,
+            'completion_method' => $completionMethod,
+            'purchase_spent' => $purchaseSpent,
+            'receipt_confirmed' => $receiptConfirmed ? 1 : 0,
             'id' => $id,
         ];
         if ($volunteerId !== null) {

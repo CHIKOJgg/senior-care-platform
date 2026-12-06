@@ -153,6 +153,11 @@ class DataMaskingService
     public static function maskRequest(array $request, ?array $currentUser): array
     {
         if (self::canViewUnmasked($request, $currentUser)) {
+            // A volunteer needs the address/phone to do the visit, but must not
+            // receive the secret word from the API: the senior gives it in person.
+            if (($currentUser['role_code'] ?? '') === 'volunteer') {
+                unset($request['secret_code']);
+            }
             return $request;
         }
 
@@ -168,14 +173,19 @@ class DataMaskingService
             $request['volunteer_phone'] = self::maskPhone((string)$request['volunteer_phone']);
         }
 
-        // The secret word is a proof-of-presence factor: only the author, the
-        // assigned volunteer and coordinators may ever see it. Public feeds and
-        // unrelated authenticated accounts must never receive it.
+        // The secret word is a proof-of-presence factor: only the author and
+        // coordinators/admins may see it through the API. The volunteer must
+        // obtain it from the senior during the visit.
         unset(
             $request['secret_code'],
             $request['volunteer_feedback'],
             $request['latitude'],
-            $request['longitude']
+            $request['longitude'],
+            $request['purchase_list'],
+            $request['purchase_budget'],
+            $request['receipt_required'],
+            $request['purchase_spent'],
+            $request['receipt_confirmed']
         );
 
         return $request;
