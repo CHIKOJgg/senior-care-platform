@@ -2,6 +2,11 @@
 
 declare(strict_types=1);
 
+// Load .env for direct `php -S ... router.php` runs. Idempotent when index.php
+// already loaded it; real environment variables are never overwritten.
+require_once __DIR__ . '/../app/Core/Env.php';
+\App\Core\Env::load();
+
 spl_autoload_register(function ($class) {
     $prefix = 'App\\';
     $base_dir = __DIR__ . '/../app/';

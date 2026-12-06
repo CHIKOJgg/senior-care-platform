@@ -117,7 +117,7 @@
   * Rate Limiter для защиты от брутфорса и спам-атак (`app/Core/RateLimiter.php`).
   * Структурированное логирование безопасности в `storage/logs/app.log`.
   * Экранирование XSS и параметризованные PDO-запросы.
-  * **ИИ-антифрод:** встроенный эвристический анализатор работает без ключа и не требует внешних API. Переменные `AI_PROVIDER`, `AI_API_KEY`, `AI_MODEL`, `AI_BASE_URL` и `AI_TIMEOUT_SECONDS` зарезервированы в `.env.example` для подключения внешнего OpenAI-совместимого провайдера.
+  * **ИИ-антифрод:** проверка объединяет встроенные правила и внешний ИИ через OpenRouter (OpenAI-совместимый API). Ключ задаётся в `.env` (локально) или `.env.prod` (production) в переменной `AI_API_KEY`. Без ключа автоматически используется эвристический анализатор, поэтому проверка работает всегда.
 * **Мониторинг:** эндпоинт проверки жизнеспособности `/api/health` (Healthcheck) с замером задержки СУБД.
 * **Frontend:** Семантический HTML5, CSS3 переменные (High Contrast), JavaScript ES6+, Web Speech API.
 * **Контейнеризация:** Docker (dev-образ и production-образ Nginx + PHP-FPM).
@@ -151,6 +151,26 @@ php database/seed.php
 php -S localhost:8000 router.php
 ```
 Откройте **`http://localhost:8000`**.
+
+---
+
+## Подключение ИИ-антифрода (OpenRouter)
+
+ИИ используется в проверке «Проверка на мошенничество» (`POST /api/antifraud/check`). Встроенные правила выполняются всегда, а ИИ подключается как вторая линия анализа и может только повысить уровень риска, но не понизить опасный вердикт правил.
+
+1. Получите ключ на [openrouter.ai/keys](https://openrouter.ai/keys). Ключ выглядит как `sk-or-v1-...`.
+2. Локальный запуск: скопируйте `.env.example` в `.env` и заполните блок:
+   ```dotenv
+   AI_PROVIDER=openrouter
+   AI_API_KEY=sk-or-v1-ВАШ_КЛЮЧ
+   AI_MODEL=openrouter/free
+   AI_BASE_URL=https://openrouter.ai/api/v1
+   AI_TIMEOUT_SECONDS=20
+   ```
+3. Production: те же строки в `.env.prod`, затем перезапустите `docker compose --env-file .env.prod -f docker-compose.prod.yml up -d`.
+4. Используются только бесплатные модели OpenRouter. `openrouter/free` — это маршрутизатор по свободным моделям. Вместо него можно указать конкретную модель с суффиксом `:free`, например `google/gemma-4-31b-it:free`. Если в `AI_MODEL` указать платную модель, приложение автоматически заменит её на `openrouter/free` и запишет предупреждение в лог.
+
+Если ключ не задан, `AI_PROVIDER=heuristic` или провайдер недоступен, API возвращает результат по встроенным правилам с `ai.used=false`. В внешний сервис отправляется только текст, который пользователь ввёл для проверки; данные профиля, телефон и адрес не передаются. Ключ никогда не попадает в ответ API, логи или Git: `.env` и `.env.prod` исключены через `.gitignore`. Платные вызовы ИИ дополнительно ограничены лимитом `AI_DAILY_LIMIT_PER_IP` (по умолчанию 50 в сутки на IP); эвристическая проверка работает без ограничений.
 
 ---
 
@@ -205,6 +225,7 @@ php tests/run_all.php
 Отдельные наборы:
 ```bash
 php tests/run_tests.php                 # модульные и интеграционные (32)
+php tests/test_ai_antifraud.php          # ИИ-антифрод, fallback и лимиты (28)
 php tests/test_frontend_wcag.php         # доступность и WCAG (55)
 php tests/test_e2e_comprehensive.php     # сквозные E2E (257)
 php tests/test_race_conditions.php       # атомарные claim/complete (8)

@@ -30,7 +30,16 @@ class AntiFraudController
             Router::json(['error' => 'Текст для проверки слишком длинный (максимум 5000 символов)'], 400);
         }
 
-        $result = AntiFraudService::analyze($text);
+        // Paid external AI calls are additionally capped per IP per day. The
+        // heuristic check always runs, even when the AI budget is exhausted.
+        $allowAi = true;
+        if (\App\Services\AiClient::isEnabled()) {
+            $aiDailyLimit = (int)(getenv('AI_DAILY_LIMIT_PER_IP') ?: 50);
+            $allowAi = $aiDailyLimit <= 0
+                || \App\Core\RateLimiter::check("antifraud_ai_daily:{$ip}", $aiDailyLimit, 86400);
+        }
+
+        $result = AntiFraudService::analyze($text, $allowAi);
 
         Router::json([
             'success' => true,

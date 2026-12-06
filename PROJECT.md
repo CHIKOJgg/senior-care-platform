@@ -14,6 +14,7 @@
     - `BadgeService`: Dynamic QR badge generation with HMAC-SHA256 signature ($TTL = 3600$ s) and public verification.
     - `Emergency/`: `MchsEmergencyAdapter` (EMERCOM / 112 mock).
     - `TaskWatchdogService`: Automated check for tasks exceeding category timeouts.
+    - `AiClient`: OpenAI-compatible client for the anti-fraud check. Defaults to OpenRouter (`AI_BASE_URL=https://openrouter.ai/api/v1`, `AI_MODEL=openrouter/free`), allows only free models (`openrouter/free` or ids ending in `:free`), supports ext-curl and PHP streams, and falls back to local heuristics when no key is configured.
 - **Frontend Architecture**: Pure Vanilla JS SPA in `public/` (`index.php`, `js/app.js`, `js/speech.js`, `css/accessibility.css`).
   - Strict WCAG 2.1 AAA standard (21:1 contrast, 60px touch targets, `:focus-visible` 3px).
   - Strict Zero-Emoji policy: 100% inline SVG icons.
@@ -111,7 +112,7 @@
   - `200 OK`: `{"success": true, "message": "Персональные данные успешно обезличены в соответствии с Законом РБ № 99-З"}`
 
 ## Code Layout
-- `app/Core/`: Base framework classes (`Router.php`, `Database.php`, `Model.php`, `Logger.php`, `MetricsService.php`, `RateLimiter.php`, `Url.php`)
+- `app/Core/`: Base framework classes (`Router.php`, `Database.php`, `Model.php`, `Logger.php`, `MetricsService.php`, `RateLimiter.php`, `Url.php`, `Env.php`)
 - `app/Controllers/`: REST controllers (`AuthController.php`, `HelpRequestController.php`, `VolunteerController.php`, `CoordinatorController.php`, `SosController.php`, `PrivacyController.php`, `AntiFraudController.php`, `EducationController.php`, `ChatController.php`, `RegionController.php`, `HealthController.php`, `MetricsController.php`)
 - `app/Services/`:
   - `CryptoService.php` (AES-256-GCM)
@@ -120,7 +121,7 @@
   - `GeoMatchingService.php` (Haversine distance)
   - `BadgeService.php` (Dynamic QR badges)
   - `TaskWatchdogService.php` (Overdue tasks)
-  - `SecurityService.php`, `AntiFraudService.php`, `AuthService.php`, `PasswordResetService.php`, `RegionService.php`
+  - `SecurityService.php`, `AntiFraudService.php`, `AiClient.php`, `AuthService.php`, `PasswordResetService.php`, `RegionService.php`
   - `Identity/`: `IdentityProviderInterface.php`, `MsiIdentityAdapter.php`, `GosuslugiIdentityAdapter.php`
   - `Emergency/`: `MchsEmergencyAdapter.php`
 - `database/`: `schema.mysql.sql`, `migrate.php`, `reset.php`, `seed.php`, `watchdog.php`

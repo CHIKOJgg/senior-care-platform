@@ -27,7 +27,9 @@ services:
       - AI_API_KEY=${AI_API_KEY:-}
       - AI_MODEL=${AI_MODEL:-}
       - AI_BASE_URL=${AI_BASE_URL:-}
-      - AI_TIMEOUT_SECONDS=${AI_TIMEOUT_SECONDS:-8}
+      - AI_TIMEOUT_SECONDS=${AI_TIMEOUT_SECONDS:-20}
+      - AI_DAILY_LIMIT_PER_IP=${AI_DAILY_LIMIT_PER_IP:-50}
+      - AI_ENABLE_IN_TESTS=${AI_ENABLE_IN_TESTS:-false}
       # Local demo only: enables X-Demo-User and the explicit "continue without
       # password" senior button. Never enable together with a public deployment.
       - ALLOW_DEMO_AUTH=true
