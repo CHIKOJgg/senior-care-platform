@@ -63,6 +63,7 @@ $router->get('/api/requests/overdue', [CoordinatorController::class, 'watchdog']
 $router->get('/api/requests/{id}', [HelpRequestController::class, 'show']);
 $router->post('/api/requests', [HelpRequestController::class, 'store']);
 $router->post('/api/requests/{id}/accept', [HelpRequestController::class, 'accept']);
+$router->post('/api/requests/{id}/decline-assignment', [HelpRequestController::class, 'declineAssignment']);
 $router->post('/api/requests/{id}/complete', [HelpRequestController::class, 'complete']);
 $router->post('/api/requests/{id}/rate', [HelpRequestController::class, 'rate']);
 $router->post('/api/requests/{id}/cancel', [HelpRequestController::class, 'cancel']);
@@ -105,6 +106,7 @@ $router->post('/api/coordinator/reject-volunteer/{id}', [CoordinatorController::
 $router->get('/api/coordinator/requests', [CoordinatorController::class, 'allRequests']);
 $router->get('/api/coordinator/requests/{id}/candidates', [CoordinatorController::class, 'requestCandidates']);
 $router->post('/api/coordinator/requests/{id}/status', [CoordinatorController::class, 'updateRequestStatus']);
+$router->post('/api/coordinator/requests/{id}/assign', [CoordinatorController::class, 'assignVolunteer']);
 $router->post('/api/coordinator/alerts', [CoordinatorController::class, 'createAlert']);
 $router->delete('/api/coordinator/alerts/{id}', [CoordinatorController::class, 'deleteAlert']);
 $router->get('/api/volunteers/leaderboard', [CoordinatorController::class, 'leaderboard']);
