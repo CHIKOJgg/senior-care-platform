@@ -93,7 +93,9 @@ foreach ($handles as $i => $ch) {
 curl_multi_close($multi);
 
 $successes = array_keys(array_filter($codes, static fn(int $code): bool => $code === 200));
-$conflicts = array_keys(array_filter($codes, static fn(int $code): bool => in_array($code, [400, 409], true)));
+// 403 is also a valid conflict when auto-assignment has already reserved the
+// request for one of the volunteers; 400/409 cover the normal open-claim race.
+$conflicts = array_keys(array_filter($codes, static fn(int $code): bool => in_array($code, [400, 403, 409], true)));
 sort($successes);
 
 $dbRequest = HelpRequest::find($requestId);

@@ -357,13 +357,16 @@ class HelpRequestController
         }
 
         // Automatic assignment: the volunteer confirms a request already
-        // reserved for them. It must not go through the open-request claim path.
-        if ($req['status'] === 'in_progress') {
+        // reserved for them. A normal in-progress request (accepted_at set)
+        // must fall through to the standard "already taken" conflict instead
+        // of being mistaken for an unconfirmed auto-assignment.
+        $isPendingAutoAssignment = $req['status'] === 'in_progress'
+            && empty($req['accepted_at'])
+            && !empty($req['assignment_expires_at']);
+
+        if ($isPendingAutoAssignment) {
             if ((int)($req['volunteer_id'] ?? 0) !== (int)$volunteerId) {
                 Router::json(['error' => 'Эта заявка назначена другому волонтёру'], 403);
-            }
-            if (!empty($req['accepted_at'])) {
-                Router::json(['error' => 'Вы уже приняли это назначение'], 400);
             }
             if (!VolunteerAssignmentService::accept((int)$id, (int)$volunteerId)) {
                 Router::json(['error' => 'Не удалось подтвердить назначение. Возможно, оно уже истекло.'], 409);
