@@ -102,6 +102,9 @@ CREATE TABLE IF NOT EXISTS help_requests (
     completion_method VARCHAR(32) NULL,
     is_overdue INT DEFAULT 0,
     assigned_at DATETIME NULL,
+    accepted_at DATETIME NULL,
+    assignment_expires_at DATETIME NULL,
+    auto_assignment_attempted TEXT NULL,
     failed_attempts INT DEFAULT 0,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     completed_at DATETIME NULL,
@@ -112,6 +115,7 @@ CREATE TABLE IF NOT EXISTS help_requests (
     KEY idx_help_requests_status (status),
     KEY idx_help_requests_is_overdue (is_overdue),
     KEY idx_help_requests_assigned_at (assigned_at),
+    KEY idx_help_requests_assignment_expires (assignment_expires_at),
     CONSTRAINT fk_requests_elderly FOREIGN KEY (elderly_id) REFERENCES users(id) ON DELETE CASCADE,
     CONSTRAINT fk_requests_volunteer FOREIGN KEY (volunteer_id) REFERENCES users(id) ON DELETE SET NULL,
     CONSTRAINT fk_requests_category FOREIGN KEY (category_id) REFERENCES categories(id) ON DELETE RESTRICT

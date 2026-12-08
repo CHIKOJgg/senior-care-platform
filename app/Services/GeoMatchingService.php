@@ -102,6 +102,15 @@ class GeoMatchingService
         $ranked = [];
 
         foreach ($volunteers as $v) {
+            // getVerified() already filters these, but snapshots/tests may pass
+            // raw profile rows; keep the ranking boundary explicit.
+            if (array_key_exists('is_verified', $v) && (int)$v['is_verified'] !== 1) {
+                continue;
+            }
+            if (!empty($v['is_restricted'])) {
+                continue;
+            }
+
             $dist = self::calculateDistance(
                 (float)$request['latitude'],
                 (float)$request['longitude'],
@@ -134,6 +143,7 @@ class GeoMatchingService
 
             $v['distance_km'] = $dist;
             $v['distance_meters'] = (int)($dist * 1000);
+            $v['effective_radius_km'] = round($distanceLimit, 3);
             $v['distance_score'] = round($distScore, 4);
             $v['rating_score'] = round($ratingScore, 4);
             $v['karma_score'] = round($karmaScore, 4);

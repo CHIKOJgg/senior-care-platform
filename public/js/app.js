@@ -1578,12 +1578,23 @@ async function loadAdminRequests(status = 'all', region = null) {
             tbody.innerHTML = json.data.map(req => {
                 let badgeClass = 'badge-open';
                 let statusName = 'Открыта';
-                if (req.status === 'in_progress') { badgeClass = 'badge-in_progress'; statusName = 'В работе'; }
+                if (req.status === 'in_progress') {
+                    if (!req.accepted_at && req.assignment_expires_at) {
+                        badgeClass = 'badge-warning';
+                        statusName = 'Ожидает подтверждения';
+                    } else {
+                        badgeClass = 'badge-in_progress';
+                        statusName = 'В работе';
+                    }
+                }
                 else if (req.status === 'completed') { badgeClass = 'badge-completed'; statusName = 'Выполнена'; }
                 else if (req.status === 'cancelled') { badgeClass = 'badge-cancelled'; statusName = 'Отменена'; }
 
                 let actions = '<div style="display: flex; gap: 4px; flex-wrap: wrap;">';
                 actions += `<button class="btn btn-outline btn-xs" onclick="showRequestCandidates(${req.id})">Кандидаты</button>`;
+                if (req.status === 'open') {
+                    actions += `<button class="btn btn-primary btn-xs" onclick="adminAssignVolunteer(${req.id})">${Icons.volunteer} Назначить</button>`;
+                }
                 if (req.status === 'open' || req.status === 'in_progress') {
                     actions += `<button class="btn btn-outline btn-xs" onclick="adminChangeRequestStatus(${req.id}, 'completed')">${Icons.check} Завершить</button>`;
                     actions += `<button class="btn btn-outline btn-xs" style="color: var(--danger-color);" onclick="adminChangeRequestStatus(${req.id}, 'cancelled')">${Icons.cross} Отменить</button>`;
@@ -1651,6 +1662,7 @@ async function showRequestCandidates(id) {
                             <th>Рейтинг</th>
                             <th>Расстояние</th>
                             <th>Балл</th>
+                            <th>Действие</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -1664,6 +1676,11 @@ async function showRequestCandidates(id) {
                                 <td>${Number(row.current_rating || 0).toFixed(1)}</td>
                                 <td>${Number(row.distance_km || 0).toFixed(2)} км</td>
                                 <td><strong>${Number(row.match_score || 0).toFixed(1)}</strong></td>
+                                <td>
+                                    <button class="btn btn-primary btn-xs" onclick="adminAssignCandidate(${id}, ${Number(row.volunteer_id)})">
+                                        Назначить
+                                    </button>
+                                </td>
                             </tr>
                         `).join('')}
                     </tbody>
@@ -1682,6 +1699,85 @@ function closeRequestCandidatesModal() {
     if (modal) modal.style.display = 'none';
 }
 window.closeRequestCandidatesModal = closeRequestCandidatesModal;
+
+async function adminAssignCandidate(requestId, volunteerId) {
+    if (!confirm(`Назначить волонтёра #${volunteerId} на заявку #${requestId}?`)) {
+        return;
+    }
+    try {
+        const res = await authFetch(`/api/coordinator/requests/${requestId}/assign`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ volunteer_id: volunteerId })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+            closeRequestCandidatesModal();
+            alert(data.message || 'Волонтёр назначен');
+            loadAdminRequests();
+            loadAdminAnalytics();
+        } else {
+            alert(data.error || 'Не удалось назначить волонтёра');
+        }
+    } catch (e) {
+        alert('Ошибка сети при назначении волонтёра');
+    }
+}
+window.adminAssignCandidate = adminAssignCandidate;
+
+async function adminAssignVolunteer(id) {
+    try {
+        const res = await authFetch('/api/coordinator/volunteers');
+        const json = await res.json();
+        if (!res.ok) {
+            alert(json.error || 'Не удалось загрузить волонтёров');
+            return;
+        }
+
+        const candidates = (json.data || []).filter(v =>
+            parseInt(v.is_verified) === 1 &&
+            parseInt(v.is_restricted || 0) !== 1 &&
+            parseFloat(v.rating || 0) >= 3.0
+        );
+        if (candidates.length === 0) {
+            alert('Нет доступных верифицированных волонтёров без ограничений.');
+            return;
+        }
+
+        const lines = candidates.map(v =>
+            `${v.user_id}: ${v.name} — ${v.region_code || '—'}, рейтинг ${v.rating}, радиус ${v.radius_km ?? 5} км`
+        ).join('\n');
+        const raw = prompt(`Введите ID волонтёра для назначения на заявку #${id}:\n\n${lines}`);
+        if (!raw) return;
+
+        const volunteerId = parseInt(raw, 10);
+        const chosen = candidates.find(v => parseInt(v.user_id) === volunteerId);
+        if (!chosen) {
+            alert('Некорректный ID волонтёра.');
+            return;
+        }
+        if (!confirm(`Назначить волонтёра «${chosen.name}» на заявку #${id}?`)) {
+            return;
+        }
+
+        const assignRes = await authFetch(`/api/coordinator/requests/${id}/assign`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ volunteer_id: volunteerId })
+        });
+        const data = await assignRes.json();
+        if (assignRes.ok && data.success) {
+            alert(data.message || 'Волонтёр назначен');
+            loadAdminRequests();
+            loadAdminAnalytics();
+        } else {
+            alert(data.error || 'Не удалось назначить волонтёра');
+        }
+    } catch (e) {
+        alert('Ошибка сети при назначении волонтёра');
+    }
+}
+window.adminAssignVolunteer = adminAssignVolunteer;
 
 async function adminChangeRequestStatus(id, newStatus) {
     if (newStatus === 'completed' && !confirm(`Завершить заявку #${id} вручную? Это обходит проверку секретного слова и GPS; действие будет записано в журнал.`)) {
@@ -1830,33 +1926,48 @@ async function loadVolunteerActiveTasks() {
         const res = await authFetch(`/api/requests/volunteer?volunteer_id=${volId}&status=in_progress`);
         const json = await res.json();
         if (json.data && json.data.length > 0) {
-            list.innerHTML = json.data.map(req => `
-                <div class="card card-accent-warning" style="margin-bottom: 12px;">
-                    <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px;">
-                        <div>
-                            <span style="display: inline-block; vertical-align: middle; margin-right: 6px;">${Icons.category(req.category_id)}</span>
-                            <strong style="font-size: 1.1em;">${escapeHtml(req.title)}</strong>
-                            <span class="badge badge-warning" style="margin-left: 8px;">${Icons.clock} В работе</span>
-                            <p style="margin: 6px 0; color: var(--text-muted);">${escapeHtml(req.description || '')}</p>
-                            ${req.purchase_list ? `
-                                <p style="margin: 6px 0; padding: 8px 10px; background: var(--card-subtle); border-radius: 8px; font-size: 0.92em;">
-                                    <strong>Покупки:</strong> ${escapeHtml(req.purchase_list)}
-                                    ${req.purchase_budget ? ` • Сумма: ${Number(req.purchase_budget).toFixed(2)} BYN` : ''}
-                                    ${Number(req.receipt_required) === 1 ? ' • Чек обязателен' : ''}
+            list.innerHTML = json.data.map(req => {
+                const pendingAssignment = !req.accepted_at && req.assignment_expires_at;
+                const statusBadge = pendingAssignment
+                    ? `<span class="badge badge-warning" style="margin-left: 8px;">${Icons.clock} Назначена вам — подтвердите</span>`
+                    : `<span class="badge badge-warning" style="margin-left: 8px;">${Icons.clock} В работе</span>`;
+                const actions = pendingAssignment
+                    ? `<div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                           <button class="btn btn-success" style="font-size: 1.05em; padding: 0 18px;" onclick="acceptAssignment(${req.id})">
+                               ${Icons.check} Принять
+                           </button>
+                           <button class="btn btn-outline" style="font-size: 1.05em; padding: 0 18px; color: var(--danger-color);" onclick="declineAssignment(${req.id})">
+                               ${Icons.cross} Отказаться
+                           </button>
+                       </div>`
+                    : `<button class="btn btn-success" style="font-size: 1.05em; padding: 0 18px;" onclick="completeRequestPrompt(${req.id}, '', ${Number(req.receipt_required) === 1})">
+                           ${Icons.check} Завершить (ввести код)
+                       </button>`;
+
+                return `
+                    <div class="card card-accent-warning" style="margin-bottom: 12px;">
+                        <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px;">
+                            <div>
+                                <span style="display: inline-block; vertical-align: middle; margin-right: 6px;">${Icons.category(req.category_id)}</span>
+                                <strong style="font-size: 1.1em;">${escapeHtml(req.title)}</strong>
+                                ${statusBadge}
+                                <p style="margin: 6px 0; color: var(--text-muted);">${escapeHtml(req.description || '')}</p>
+                                ${req.purchase_list ? `
+                                    <p style="margin: 6px 0; padding: 8px 10px; background: var(--card-subtle); border-radius: 8px; font-size: 0.92em;">
+                                        <strong>Покупки:</strong> ${escapeHtml(req.purchase_list)}
+                                        ${req.purchase_budget ? ` • Сумма: ${Number(req.purchase_budget).toFixed(2)} BYN` : ''}
+                                        ${Number(req.receipt_required) === 1 ? ' • Чек обязателен' : ''}
+                                    </p>
+                                ` : ''}
+                                <p style="font-size: 0.9em; color: var(--text-muted); display: flex; align-items: center; gap: 4px;">
+                                    ${Icons.mapPin} <span>${escapeHtml(req.address)} • Подопечный: <strong>${escapeHtml(req.elderly_name)}</strong> (${escapeHtml(req.elderly_phone)})</span>
                                 </p>
-                            ` : ''}
-                            <p style="font-size: 0.9em; color: var(--text-muted); display: flex; align-items: center; gap: 4px;">
-                                ${Icons.mapPin} <span>${escapeHtml(req.address)} • Подопечный: <strong>${escapeHtml(req.elderly_name)}</strong> (${escapeHtml(req.elderly_phone)})</span>
-                            </p>
-                        </div>
-                        <div>
-                            <button class="btn btn-success" style="font-size: 1.05em; padding: 0 18px;" onclick="completeRequestPrompt(${req.id}, '', ${Number(req.receipt_required) === 1})">
-                                ${Icons.check} Завершить (ввести код)
-                            </button>
+                            </div>
+                            <div>${actions}</div>
                         </div>
                     </div>
-                </div>
-            `).join('');
+                `;
+            }).join('');
         } else {
             list.innerHTML = '<p class="text-muted">У вас пока нет активных заданий в работе. Выберите подходящую заявку из ленты ниже и нажмите «Взять заявку».</p>';
         }
@@ -1865,6 +1976,51 @@ async function loadVolunteerActiveTasks() {
         list.innerHTML = '<p style="color: var(--danger-color);">Ошибка загрузки активных заданий.</p>';
     }
 }
+
+async function acceptAssignment(id) {
+    try {
+        const res = await authFetch(`/api/requests/${id}/accept`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({})
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+            alert('Назначение принято. Не забудьте попросить подопечного назвать кодовое слово при визите.');
+            loadVolunteerActiveTasks();
+            loadVolunteerRequests();
+        } else {
+            alert(data.error || 'Не удалось принять назначение');
+        }
+    } catch (e) {
+        alert('Ошибка сети при подтверждении назначения');
+    }
+}
+window.acceptAssignment = acceptAssignment;
+
+async function declineAssignment(id) {
+    if (!confirm('Отказаться от этого назначения? Заявка будет передана следующему волонтёру.')) {
+        return;
+    }
+    try {
+        const res = await authFetch(`/api/requests/${id}/decline-assignment`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({})
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+            alert(data.message || 'Назначение отклонено');
+            loadVolunteerActiveTasks();
+            loadVolunteerRequests();
+        } else {
+            alert(data.error || 'Не удалось отклонить назначение');
+        }
+    } catch (e) {
+        alert('Ошибка сети при отказе от назначения');
+    }
+}
+window.declineAssignment = declineAssignment;
 
 let lastVolunteerFeedSignature = null;
 

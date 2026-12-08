@@ -16,6 +16,7 @@ use App\Services\GeoMatchingService;
 use App\Services\SecurityService;
 use App\Services\DataMaskingService;
 use App\Services\RegionService;
+use App\Services\VolunteerAssignmentService;
 
 class HelpRequestController
 {
@@ -280,13 +281,28 @@ class HelpRequestController
             ]);
         }
 
+        $autoAssignment = null;
+        if (VolunteerAssignmentService::isEnabled()) {
+            $autoAssignment = VolunteerAssignmentService::autoAssign((int)$requestId);
+        }
+
+        $message = $autoAssignment
+            ? 'Заявка создана. Назначен волонтёр: ' . ($autoAssignment['volunteer_name'] ?: ('#' . $autoAssignment['volunteer_id'])) . '. Ожидается подтверждение.'
+            : 'Заявка создана и добавлена в ленту волонтёров.';
+
         Router::json([
             'success' => true,
-            'message' => 'Заявка успешно создана. Волонтёры района оповещены.',
+            'message' => $message,
             'request_id' => $requestId,
             'secret_code' => $secretCode,
             'nearby_volunteers_found' => count($matchedVolunteers),
-            'candidates_saved' => $candidatesSaved
+            'candidates_saved' => $candidatesSaved,
+            'auto_assigned' => $autoAssignment !== null,
+            'assigned_volunteer' => $autoAssignment ? [
+                'volunteer_id' => $autoAssignment['volunteer_id'],
+                'name' => $autoAssignment['volunteer_name'],
+                'assignment_expires_at' => $autoAssignment['assignment_expires_at'],
+            ] : null,
         ], 201);
     }
 
@@ -310,11 +326,7 @@ class HelpRequestController
             Router::json(['error' => 'Заявка не найдена'], 404);
         }
 
-        if ($req['status'] !== 'open') {
-            Router::json(['error' => 'Заявка уже взята другим волонтёром или завершена'], 400);
-        }
-
-        // Verification check: only verified volunteers can accept
+        // Verification check: only verified, adult, non-restricted volunteers
         $volunteer = VolunteerProfile::find($volunteerId);
         if (!$volunteer || (int)$volunteer['is_verified'] !== 1) {
             Logger::security("Unverified volunteer #{$volunteerId} tried to accept request #{$id}");
@@ -344,6 +356,31 @@ class HelpRequestController
             ], 403);
         }
 
+        // Automatic assignment: the volunteer confirms a request already
+        // reserved for them. It must not go through the open-request claim path.
+        if ($req['status'] === 'in_progress') {
+            if ((int)($req['volunteer_id'] ?? 0) !== (int)$volunteerId) {
+                Router::json(['error' => 'Эта заявка назначена другому волонтёру'], 403);
+            }
+            if (!empty($req['accepted_at'])) {
+                Router::json(['error' => 'Вы уже приняли это назначение'], 400);
+            }
+            if (!VolunteerAssignmentService::accept((int)$id, (int)$volunteerId)) {
+                Router::json(['error' => 'Не удалось подтвердить назначение. Возможно, оно уже истекло.'], 409);
+            }
+
+            Logger::info("Auto-assignment confirmed: request #{$id} by volunteer #{$volunteerId}");
+
+            Router::json([
+                'success' => true,
+                'message' => 'Назначение принято. При визите попросите подопечного назвать проверочное кодовое слово.'
+            ]);
+        }
+
+        if ($req['status'] !== 'open') {
+            Router::json(['error' => 'Заявка уже взята другим волонтёром или завершена'], 400);
+        }
+
         // Atomic claim: two simultaneous accepts must not overwrite each other.
         if (!HelpRequest::tryAccept((int)$id, (int)$volunteerId)) {
             Router::json(['error' => 'Заявка уже взята другим волонтёром или завершена'], 409);
@@ -355,6 +392,33 @@ class HelpRequestController
             'success' => true,
             'message' => 'Заявка переведена в статус «В работе». При визите попросите подопечного назвать проверочное кодовое слово.'
         ]);
+    }
+
+    /**
+     * Decline an automatic assignment that has not been confirmed yet. The
+     * request is immediately offered to the next ranked candidate.
+     */
+    public function declineAssignment(string $id): void
+    {
+        $input = Router::getJsonInput();
+        $currentUser = AuthService::getCurrentUser();
+        $volunteerId = null;
+        if ($currentUser && $currentUser['role_code'] === 'volunteer') {
+            $volunteerId = (int)$currentUser['user_id'];
+        } elseif (AuthService::isDemoAuthAllowed()) {
+            $volunteerId = (int)($input['volunteer_id'] ?? 2);
+        }
+        if ($volunteerId === null) {
+            AuthService::requireAuth(['volunteer']);
+            return;
+        }
+
+        $result = VolunteerAssignmentService::decline((int)$id, (int)$volunteerId);
+        if (!$result['success']) {
+            Router::json(['error' => $result['error'] ?? 'Не удалось отклонить назначение'], 400);
+        }
+
+        Router::json($result);
     }
 
     public function complete(string $id): void
@@ -473,16 +537,30 @@ class HelpRequestController
                 Router::json(['error' => 'Некорректные GPS-координаты волонтёра'], 400);
             }
 
-            // Resolve target coordinates
-            $targetLat = (float)$req['latitude'];
-            $targetLon = (float)$req['longitude'];
+            // Resolve target coordinates. The request coordinates are the
+            // actual visit location captured when the request was created.
+            // The elderly profile is only a fallback for legacy rows without
+            // usable coordinates; it must not override a request made for a
+            // different address (clinic, relative, etc.).
+            $targetLat = isset($req['latitude']) && is_numeric($req['latitude'])
+                ? (float)$req['latitude']
+                : null;
+            $targetLon = isset($req['longitude']) && is_numeric($req['longitude'])
+                ? (float)$req['longitude']
+                : null;
 
-            if (!empty($req['elderly_id'])) {
+            if (($targetLat === null || $targetLon === null || ($targetLat === 0.0 && $targetLon === 0.0))
+                && !empty($req['elderly_id'])
+            ) {
                 $elderly = ElderlyProfile::find((int)$req['elderly_id']);
-                if ($elderly && !empty($elderly['latitude']) && !empty($elderly['longitude'])) {
+                if ($elderly && isset($elderly['latitude'], $elderly['longitude'])) {
                     $targetLat = (float)$elderly['latitude'];
                     $targetLon = (float)$elderly['longitude'];
                 }
+            }
+
+            if ($targetLat === null || $targetLon === null) {
+                Router::json(['error' => 'Не удалось определить координаты адреса заявки для проверки геозоны'], 400);
             }
 
             $distMeters = GeoMatchingService::calculateDistanceMeters($vLat, $vLon, $targetLat, $targetLon);

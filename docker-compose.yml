@@ -30,6 +30,9 @@ services:
       - AI_TIMEOUT_SECONDS=${AI_TIMEOUT_SECONDS:-20}
       - AI_DAILY_LIMIT_PER_IP=${AI_DAILY_LIMIT_PER_IP:-50}
       - AI_ENABLE_IN_TESTS=${AI_ENABLE_IN_TESTS:-false}
+      - AUTO_ASSIGN_ENABLED=${AUTO_ASSIGN_ENABLED:-true}
+      - AUTO_ASSIGN_TIMEOUT_SECONDS=${AUTO_ASSIGN_TIMEOUT_SECONDS:-300}
+      - AUTO_ASSIGN_IN_TESTS=${AUTO_ASSIGN_IN_TESTS:-false}
       # Local demo only: enables X-Demo-User and the explicit "continue without
       # password" senior button. Never enable together with a public deployment.
       - ALLOW_DEMO_AUTH=true

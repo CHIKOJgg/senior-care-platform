@@ -116,16 +116,111 @@ class HelpRequest extends Model
             SET volunteer_id = :volunteer_id,
                 status = 'in_progress',
                 assigned_at = :assigned_at,
+                accepted_at = :accepted_at,
+                assignment_expires_at = NULL,
+                is_overdue = 0,
+                failed_attempts = 0
+            WHERE id = :id AND status = 'open'
+        ");
+        $now = date('Y-m-d H:i:s');
+        $stmt->execute([
+            'volunteer_id' => $volunteerId,
+            'assigned_at' => $now,
+            'accepted_at' => $now,
+            'id' => $id,
+        ]);
+        return $stmt->rowCount() === 1;
+    }
+
+    /**
+     * Assign a volunteer automatically or manually. Automatic assignments
+     * require volunteer confirmation; coordinator assignments are immediate.
+     */
+    public static function assignVolunteer(
+        int $id,
+        int $volunteerId,
+        ?string $expiresAt,
+        bool $requiresAcceptance
+    ): bool {
+        $db = Database::getConnection();
+        $now = date('Y-m-d H:i:s');
+        $stmt = $db->prepare("
+            UPDATE help_requests
+            SET volunteer_id = :volunteer_id,
+                status = 'in_progress',
+                assigned_at = :assigned_at,
+                accepted_at = :accepted_at,
+                assignment_expires_at = :expires_at,
                 is_overdue = 0,
                 failed_attempts = 0
             WHERE id = :id AND status = 'open'
         ");
         $stmt->execute([
             'volunteer_id' => $volunteerId,
-            'assigned_at' => date('Y-m-d H:i:s'),
+            'assigned_at' => $now,
+            'accepted_at' => $requiresAcceptance ? null : $now,
+            'expires_at' => $expiresAt,
             'id' => $id,
         ]);
         return $stmt->rowCount() === 1;
+    }
+
+    public static function markAccepted(int $id, int $volunteerId): bool
+    {
+        $db = Database::getConnection();
+        $now = date('Y-m-d H:i:s');
+        $stmt = $db->prepare("
+            UPDATE help_requests
+            SET accepted_at = :accepted_at,
+                assignment_expires_at = NULL
+            WHERE id = :id
+              AND volunteer_id = :volunteer_id
+              AND status = 'in_progress'
+              AND accepted_at IS NULL
+              AND (assignment_expires_at IS NULL OR assignment_expires_at > :now)
+        ");
+        $stmt->execute([
+            'accepted_at' => $now,
+            'now' => $now,
+            'id' => $id,
+            'volunteer_id' => $volunteerId,
+        ]);
+        return $stmt->rowCount() === 1;
+    }
+
+    public static function releaseAssignment(int $id, int $volunteerId): bool
+    {
+        $db = Database::getConnection();
+        $stmt = $db->prepare("
+            UPDATE help_requests
+            SET volunteer_id = NULL,
+                status = 'open',
+                assigned_at = NULL,
+                accepted_at = NULL,
+                assignment_expires_at = NULL,
+                is_overdue = 0,
+                failed_attempts = 0
+            WHERE id = :id
+              AND volunteer_id = :volunteer_id
+              AND status = 'in_progress'
+              AND accepted_at IS NULL
+        ");
+        $stmt->execute([
+            'id' => $id,
+            'volunteer_id' => $volunteerId,
+        ]);
+        return $stmt->rowCount() === 1;
+    }
+
+    /**
+     * @param array<int, int> $volunteerIds
+     */
+    public static function setAutoAssignmentAttempted(int $id, array $volunteerIds): bool
+    {
+        $clean = array_values(array_unique(array_map('intval', $volunteerIds)));
+        return self::update($id, [
+            'auto_assignment_attempted' => $clean === [] ? null : json_encode($clean),
+        ]);
     }
 
     /**
@@ -191,6 +286,8 @@ class HelpRequest extends Model
             UPDATE help_requests
             SET status = 'completed',
                 completed_at = :completed_at,
+                accepted_at = COALESCE(accepted_at, :accepted_at),
+                assignment_expires_at = NULL,
                 failed_attempts = 0,
                 is_overdue = 0,
                 completed_lat = :lat,
@@ -203,6 +300,7 @@ class HelpRequest extends Model
         ";
         $params = [
             'completed_at' => date('Y-m-d H:i:s'),
+            'accepted_at' => date('Y-m-d H:i:s'),
             'lat' => $lat,
             'lon' => $lon,
             'distance' => $distanceToTarget,

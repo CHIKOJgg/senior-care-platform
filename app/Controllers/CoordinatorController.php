@@ -18,6 +18,7 @@ use App\Models\VolunteerTrainingAssignment;
 use App\Models\User;
 use App\Services\RegionService;
 use App\Services\TaskWatchdogService;
+use App\Services\VolunteerAssignmentService;
 
 class CoordinatorController
 {
@@ -719,6 +720,58 @@ class CoordinatorController
         if ($region !== null) {
             $result['overdue_tasks'] = $this->filterByRegion($result['overdue_tasks'] ?? [], $region);
         }
+        Router::json($result);
+    }
+
+    /**
+     * Manually assign a verified volunteer to an OPEN request. This is an
+     * assignment, not a reassignment: requests already in progress must use
+     * the reassign endpoint first.
+     * Route: POST /api/coordinator/requests/{id}/assign
+     */
+    public function assignVolunteer(string $id): void
+    {
+        $admin = AuthService::requireAuth(['admin', 'coordinator']);
+        $requestId = (int)$id;
+        $request = HelpRequest::find($requestId);
+        if (!$request) {
+            Router::json(['error' => 'Заявка не найдена'], 404);
+        }
+        $this->requireRequestScope($request, $this->scopeRegion());
+
+        $input = Router::getJsonInput();
+        $volunteerId = (int)($input['volunteer_id'] ?? 0);
+        if ($volunteerId <= 0) {
+            Router::json(['error' => 'Укажите volunteer_id'], 400);
+        }
+
+        $volunteer = VolunteerProfile::find($volunteerId);
+        if (!$volunteer) {
+            Router::json(['error' => 'Волонтёр не найден'], 404);
+        }
+        $this->requireVolunteerScope($volunteerId, $this->scopeRegion());
+
+        if ((int)($volunteer['is_verified'] ?? 0) !== 1) {
+            Router::json(['error' => 'Назначать можно только верифицированного волонтёра'], 400);
+        }
+        $adult = VolunteerProfile::isAdult($volunteer['birth_date'] ?? null);
+        if ($adult !== true) {
+            Router::json(['error' => 'Волонтёр не прошёл проверку возраста'], 400);
+        }
+        if ((int)($volunteer['is_restricted'] ?? 0) === 1 || (float)($volunteer['rating'] ?? 5.0) < 3.0) {
+            Router::json(['error' => 'У волонтёра действует ограничение по рейтингу'], 400);
+        }
+        if (($request['status'] ?? '') !== 'open') {
+            Router::json([
+                'error' => 'Назначить волонтёра можно только на открытую заявку. Для заявки в работе используйте переназначение.'
+            ], 400);
+        }
+
+        $result = VolunteerAssignmentService::manualAssign($requestId, $volunteerId, (int)$admin['user_id']);
+        if (($result['success'] ?? false) !== true) {
+            Router::json(['error' => $result['error'] ?? 'Не удалось назначить волонтёра'], 400);
+        }
+
         Router::json($result);
     }
 

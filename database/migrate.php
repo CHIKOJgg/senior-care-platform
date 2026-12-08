@@ -70,6 +70,9 @@ try {
             'completion_method' => 'VARCHAR(32) NULL',
             'is_overdue' => 'INT DEFAULT 0',
             'assigned_at' => 'DATETIME NULL',
+            'accepted_at' => 'DATETIME NULL',
+            'assignment_expires_at' => 'DATETIME NULL',
+            'auto_assignment_attempted' => 'TEXT NULL',
             'failed_attempts' => 'INT DEFAULT 0',
             'region_code' => "VARCHAR(32) DEFAULT 'MINSK_CITY'",
             'rated_at' => 'DATETIME NULL',
@@ -211,6 +214,18 @@ try {
         WHERE is_verified = -1 AND (verification_status IS NULL OR verification_status = 'PENDING')
     ");
     echo "[MIGRATE] Existing volunteer verification statuses synchronized.\n";
+
+    // A rating below 5 means at least one completed task. Repair legacy/demo
+    // rows where the rating was set manually but the task counter stayed zero.
+    $fixedRatings = $pdo->exec("
+        UPDATE volunteer_profiles
+        SET completed_tasks_count = 1
+        WHERE rating < 5
+          AND (completed_tasks_count IS NULL OR completed_tasks_count = 0)
+    ");
+    if ((int)$fixedRatings > 0) {
+        echo "[MIGRATE] Fixed {$fixedRatings} volunteer profile(s) with rating < 5 and zero completed tasks.\n";
+    }
 
     // 5. Encrypt legacy plaintext medical notes.
     $stmt = $pdo->query("SELECT user_id, mobility_notes FROM elderly_profiles WHERE mobility_notes IS NOT NULL AND mobility_notes != ''");

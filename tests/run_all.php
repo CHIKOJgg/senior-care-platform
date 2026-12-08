@@ -25,6 +25,7 @@ $filter = isset($options['filter']) ? trim((string)$options['filter']) : '';
 
 $suites = [
     'tests/run_tests.php',
+    'tests/test_assignment.php',
     'tests/test_frontend_wcag.php',
     'tests/test_api_requests.php',
     'tests/test_security_headers.php',

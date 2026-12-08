@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+require_once __DIR__ . '/VolunteerAssignmentService.php';
+
 use App\Core\Database;
 use App\Core\Logger;
 use App\Models\HelpRequest;
@@ -51,6 +53,11 @@ class TaskWatchdogService
     {
         $now = $currentTime ?? time();
         $pdo = Database::getConnection();
+
+        // Expire unconfirmed automatic assignments before checking long-running
+        // in-progress tasks, otherwise a 5-minute assignment could be reported
+        // as a 60-minute overdue task.
+        $assignmentExpiry = VolunteerAssignmentService::expireAssignments($now);
 
         $sql = "SELECT hr.*, 
                        c.code as category_code, c.title as category_title,
@@ -115,6 +122,8 @@ class TaskWatchdogService
             'overdue_found' => $overdueFound,
             'tasks_flagged' => $tasksFlagged,
             'overdue_tasks' => $overdueTasks,
+            'assignment_expired' => (int)($assignmentExpiry['expired_count'] ?? 0),
+            'assignment_reassigned' => (int)($assignmentExpiry['reassigned_count'] ?? 0),
             'timestamp' => date('Y-m-d H:i:s', $now)
         ];
     }
@@ -190,6 +199,9 @@ class TaskWatchdogService
             'status' => 'open',
             'is_overdue' => 0,
             'assigned_at' => null,
+            'accepted_at' => null,
+            'assignment_expires_at' => null,
+            'auto_assignment_attempted' => null,
             'failed_attempts' => 0,
             'completed_at' => null
         ]);
