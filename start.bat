@@ -1,13 +1,29 @@
 @echo off
 chcp 65001 > nul
 setlocal EnableExtensions EnableDelayedExpansion
+cd /d "%~dp0"
 echo ===================================================
 echo   Запуск «ЗаботаРядом» (Production: Nginx + PHP + MySQL)
 echo ===================================================
 echo.
 if not exist ".env.prod" (
+    echo [ИНФО] .env.prod не найден — создаю из .env.prod.example со случайными секретами...
+    where powershell.exe >nul 2>&1
+    if errorlevel 1 (
+        echo [ОШИБКА] Не найден PowerShell для создания .env.prod.
+        pause
+        exit /b 1
+    )
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\init-prod-env.ps1" -Template "%~dp0.env.prod.example" -Target "%~dp0.env.prod"
+    if errorlevel 1 (
+        echo [ОШИБКА] Не удалось создать .env.prod.
+        pause
+        exit /b 1
+    )
+    echo.
+)
+if not exist ".env.prod" (
     echo [ОШИБКА] Не найден файл .env.prod.
-    echo Скопируйте .env.prod.example в .env.prod и заполните значения.
     pause
     exit /b 1
 )
