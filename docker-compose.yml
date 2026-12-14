@@ -33,11 +33,10 @@ services:
       - AUTO_ASSIGN_ENABLED=${AUTO_ASSIGN_ENABLED:-true}
       - AUTO_ASSIGN_TIMEOUT_SECONDS=${AUTO_ASSIGN_TIMEOUT_SECONDS:-300}
       - AUTO_ASSIGN_IN_TESTS=${AUTO_ASSIGN_IN_TESTS:-false}
-      # Local demo only: enables X-Demo-User and the explicit "continue without
-      # password" senior button. Never enable together with a public deployment.
-      - ALLOW_DEMO_AUTH=true
-      # Kiosk mode only. With false, "/" shows a neutral guest screen and the
-      # senior chooses the passwordless demo login explicitly.
+      # Demo auth shortcuts are disabled. Enable only for local automated tests.
+      - ALLOW_DEMO_AUTH=false
+      # Kiosk mode only. With false, "/" shows the guest welcome screen with
+      # materials and the "Войти в аккаунт" button; no auto-login.
       - ELDERLY_AUTO_LOGIN=false
       - ELDERLY_DEMO_PHONE=+375291112233
     depends_on:

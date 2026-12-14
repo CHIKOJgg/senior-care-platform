@@ -822,8 +822,8 @@ async function loadElderlyRequests() {
 
                 return `
                     <div class="card card-accent-primary" style="margin-bottom: 14px;">
-                        <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 8px;">
-                            <div>
+                        <div class="request-head">
+                            <div class="request-main">
                                 <span style="display: inline-block; vertical-align: middle; margin-right: 6px;">${Icons.category(req.category_id)}</span>
                                 <strong style="font-size: 1.1em;">${escapeHtml(req.title)}</strong>
                                 ${statusBadge}
@@ -840,7 +840,7 @@ async function loadElderlyRequests() {
                                     ${Icons.mapPin} <span>${escapeHtml(req.address)} • Дата: ${escapeHtml(req.created_at)}</span>
                                 </p>
                             </div>
-                            <div class="secret-code-box">
+                            <div class="secret-code-box request-secret">
                                 <div style="font-size: 0.8em; color: var(--accent-color); font-weight: bold;">Секретное проверочное слово:</div>
                                 <div style="font-size: 1.3em; font-weight: 900; color: var(--accent-color); letter-spacing: 1px;">«${escapeHtml(req.secret_code)}»</div>
                             </div>
@@ -1058,10 +1058,8 @@ async function loadAllVolunteers(filter = 'all', minRating = null) {
                 } else if (status === 0) {
                     badge = `<span class="badge badge-pending" style="display: inline-flex; align-items: center; gap: 4px;">${Icons.clock} Ожидает проверки</span>`;
                     actions = `
-                        <div style="display: flex; gap: 6px;">
-                            <button class="btn btn-success btn-xs" onclick="verifyVolunteer(${v.user_id})">${Icons.check} Одобрить</button>
-                            <button class="btn btn-danger btn-xs" onclick="rejectVolunteer(${v.user_id})">${Icons.cross} Отклонить</button>
-                        </div>
+                        <button class="btn btn-success btn-xs" onclick="verifyVolunteer(${v.user_id})">${Icons.check} Одобрить</button>
+                        <button class="btn btn-danger btn-xs" onclick="rejectVolunteer(${v.user_id})">${Icons.cross} Отклонить</button>
                     `;
                 } else {
                     badge = `<span class="badge badge-rejected" style="display: inline-flex; align-items: center; gap: 4px;">${Icons.cross} Отклонён</span>`;
@@ -1071,14 +1069,14 @@ async function loadAllVolunteers(filter = 'all', minRating = null) {
                 // Low rating -> offer the rehabilitation track (training + re-verification)
                 if (rating < 3.5) {
                     actions += `
-                        <button class="btn btn-danger btn-xs" style="margin-left: 6px;" onclick="rehabilitateVolunteer(${v.user_id})">
+                        <button class="btn btn-danger btn-xs" onclick="rehabilitateVolunteer(${v.user_id})">
                             ${Icons.alert} Реабилитация
                         </button>
                     `;
                 }
                 if (isRestricted) {
                     actions += `
-                        <button class="btn btn-warning btn-xs" style="margin-left: 6px;" onclick="unrestrictVolunteer(${v.user_id})">
+                        <button class="btn btn-warning btn-xs" onclick="unrestrictVolunteer(${v.user_id})">
                             ${Icons.check} Снять ограничения
                         </button>
                     `;
@@ -1095,13 +1093,13 @@ async function loadAllVolunteers(filter = 'all', minRating = null) {
 
                 return `
                     <tr>
-                        <td><strong>#${v.user_id}</strong></td>
+                        <td class="cell-nowrap"><strong>#${v.user_id}</strong></td>
                         <td>
                             <strong>${escapeHtml(v.name)}</strong>
                             <div style="margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px;">${docStatus} ${policeStatus}</div>
                         </td>
                         <td>
-                            ${escapeHtml(v.phone)}
+                            <span class="cell-nowrap">${escapeHtml(v.phone)}</span>
                             ${v.birth_date ? `<div style="margin-top: 4px; font-size: 0.8em; color: var(--text-muted);">Дата рождения: ${escapeHtml(v.birth_date)}</div>` : '<div style="margin-top: 4px; font-size: 0.8em; color: var(--text-muted);">Дата рождения не указана</div>'}
                         </td>
                         <td>${escapeHtml(v.skills || 'Базовые')}</td>
@@ -1111,7 +1109,7 @@ async function loadAllVolunteers(filter = 'all', minRating = null) {
                             ${isRestricted ? `<div style="margin-top: 6px;"><span class="badge badge-rejected">${Icons.alert} Новые задания ограничены</span></div>` : ''}
                             ${trainingAssigned > 0 ? `<div style="margin-top: 6px;"><button class="btn btn-outline btn-xs" onclick="showVolunteerTraining(${v.user_id})">${Icons.book} Обучение ${trainingCompleted}/${trainingAssigned}</button></div>` : ''}
                         </td>
-                        <td>${actions}</td>
+                        <td><div class="table-actions">${actions}</div></td>
                     </tr>
                 `;
             }).join('');
@@ -1328,14 +1326,14 @@ async function loadAdminCategories() {
         }
         tbody.innerHTML = adminCategoriesCache.map(c => `
             <tr>
-                <td>#${c.id}</td>
+                <td class="cell-nowrap">#${c.id}</td>
                 <td><code>${escapeHtml(c.code)}</code></td>
                 <td><strong>${escapeHtml(c.title)}</strong>
                     <div style="font-size: 0.85em; color: var(--text-muted);">${escapeHtml(c.description || '')}</div>
                 </td>
                 <td>${Number(c.requests_count || 0)}</td>
                 <td>
-                    <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                    <div class="table-actions">
                         <button class="btn btn-outline btn-xs" onclick="editCategory(${c.id})">Изменить</button>
                         <button class="btn btn-danger btn-xs" onclick="deleteCategory(${c.id})">Удалить</button>
                     </div>
@@ -1440,12 +1438,12 @@ async function loadAdminEducation() {
         }
         tbody.innerHTML = list.map(m => `
             <tr>
-                <td>#${m.id}</td>
+                <td class="cell-nowrap">#${m.id}</td>
                 <td><strong>${escapeHtml(m.title)}</strong></td>
                 <td>${escapeHtml(m.type || 'memo')}</td>
                 <td>${escapeHtml(m.category || 'Общее')}</td>
                 <td>
-                    <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                    <div class="table-actions">
                         <button class="btn btn-primary btn-xs" onclick="editEducationMaterial(${m.id})" title="Заполнить форму для изменения материала">Изменить</button>
                         <button class="btn btn-danger btn-xs" onclick="deleteEducationMaterial(${m.id})" title="Удалить материал">Удалить</button>
                     </div>
@@ -1571,7 +1569,7 @@ async function loadAdminRequests(status = 'all', region = null) {
         const json = await res.json();
         if (json.data) {
             if (json.data.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="8" style="text-align: center; color: var(--text-muted); padding: 20px;">Заявок с данным статусом не найдено</td></tr>`;
+                tbody.innerHTML = `<div class="card" style="margin-bottom: 0; text-align: center; color: var(--text-muted); padding: 24px;">Заявок с данным статусом не найдено</div>`;
                 return;
             }
 
@@ -1590,7 +1588,7 @@ async function loadAdminRequests(status = 'all', region = null) {
                 else if (req.status === 'completed') { badgeClass = 'badge-completed'; statusName = 'Выполнена'; }
                 else if (req.status === 'cancelled') { badgeClass = 'badge-cancelled'; statusName = 'Отменена'; }
 
-                let actions = '<div style="display: flex; gap: 4px; flex-wrap: wrap;">';
+                let actions = '<div class="admin-request-actions">';
                 actions += `<button class="btn btn-outline btn-xs" onclick="showRequestCandidates(${req.id})">Кандидаты</button>`;
                 if (req.status === 'open') {
                     actions += `<button class="btn btn-primary btn-xs" onclick="adminAssignVolunteer(${req.id})">${Icons.volunteer} Назначить</button>`;
@@ -1602,28 +1600,46 @@ async function loadAdminRequests(status = 'all', region = null) {
                 actions += '</div>';
 
                 return `
-                    <tr>
-                        <td>#${req.id}</td>
-                        <td><span style="display: inline-flex; align-items: center; gap: 6px;">${Icons.category(req.category_id)} ${escapeHtml(req.category_title)}</span></td>
-                        <td>
-                            <strong>${escapeHtml(req.elderly_name)}</strong><br>
-                            <span style="font-size: 0.85em; color: var(--text-muted);">${escapeHtml(req.address)}${req.region_name ? ' • ' + escapeHtml(req.region_name) : ''} (${escapeHtml(req.elderly_phone)})</span>
-                        </td>
-                        <td>
+                    <article class="admin-request-card">
+                        <div class="admin-request-card-header">
+                            <div class="admin-request-card-title">
+                                <strong>Заявка #${req.id}</strong>
+                                <span style="display: inline-flex; align-items: center; gap: 6px;">${Icons.category(req.category_id)} ${escapeHtml(req.category_title)}</span>
+                            </div>
+                            <span class="badge ${badgeClass}">${statusName}</span>
+                        </div>
+                        <div class="admin-request-grid">
+                            <div class="admin-request-field">
+                                <div class="admin-request-label">Подопечный</div>
+                                <strong>${escapeHtml(req.elderly_name)}</strong><br>
+                                <span style="font-size: 0.88em; color: var(--text-muted);">${escapeHtml(req.elderly_phone)}</span>
+                            </div>
+                            <div class="admin-request-field">
+                                <div class="admin-request-label">Адрес и регион</div>
+                                <span>${escapeHtml(req.address)}${req.region_name ? ' • ' + escapeHtml(req.region_name) : ''}</span>
+                            </div>
+                            <div class="admin-request-field">
+                                <div class="admin-request-label">Кодовое слово</div>
+                                <span class="secret-code-pill">${escapeHtml(req.secret_code)}</span>
+                            </div>
+                            <div class="admin-request-field">
+                                <div class="admin-request-label">Волонтёр</div>
+                                ${req.volunteer_name ? `<strong>${escapeHtml(req.volunteer_name)}</strong>` : '<span style="color: var(--text-muted);">Не назначен</span>'}
+                            </div>
+                        </div>
+                        <div class="admin-request-field admin-request-description">
+                            <div class="admin-request-label">Описание</div>
                             ${escapeHtml(req.description || req.title)}
-                            ${req.purchase_list ? `<div style="margin-top: 6px; font-size: 0.85em; color: var(--text-muted);"><strong>Покупки:</strong> ${escapeHtml(req.purchase_list)}${req.purchase_budget ? ` • бюджет ${Number(req.purchase_budget).toFixed(2)} BYN` : ''}${req.purchase_spent ? ` • потрачено ${Number(req.purchase_spent).toFixed(2)} BYN` : ''}${Number(req.receipt_confirmed) === 1 ? ' • чек подтвержден' : (Number(req.receipt_required) === 1 ? ' • чек ожидается' : '')}</div>` : ''}
-                        </td>
-                        <td><span class="secret-code-pill">${escapeHtml(req.secret_code)}</span></td>
-                        <td>${req.volunteer_name ? `<strong>${escapeHtml(req.volunteer_name)}</strong>` : '<span style="color: var(--text-muted);">Не назначен</span>'}</td>
-                        <td><span class="badge ${badgeClass}">${statusName}</span></td>
-                        <td>${actions}</td>
-                    </tr>
+                            ${req.purchase_list ? `<div class="admin-request-purchase"><strong>Покупки:</strong> ${escapeHtml(req.purchase_list)}${req.purchase_budget ? ` • бюджет ${Number(req.purchase_budget).toFixed(2)} BYN` : ''}${req.purchase_spent ? ` • потрачено ${Number(req.purchase_spent).toFixed(2)} BYN` : ''}${Number(req.receipt_confirmed) === 1 ? ' • чек подтвержден' : (Number(req.receipt_required) === 1 ? ' • чек ожидается' : '')}</div>` : ''}
+                        </div>
+                        ${actions}
+                    </article>
                 `;
             }).join('');
         }
     } catch (e) {
         console.error(e);
-        tbody.innerHTML = `<tr><td colspan="8" style="color: red; text-align: center;">Ошибка загрузки реестра заявок</td></tr>`;
+        tbody.innerHTML = `<div class="alert-banner alert-banner-danger" style="margin-bottom: 0;">Ошибка загрузки реестра заявок</div>`;
     }
 }
 
@@ -1811,8 +1827,8 @@ async function loadAdminAlerts() {
         if (json.data && json.data.length > 0) {
             list.innerHTML = json.data.map(a => `
                 <div class="card card-accent-danger" style="margin-bottom: 12px; padding: 14px;">
-                    <div style="display: flex; justify-content: space-between; align-items: start;">
-                        <div>
+                    <div class="alert-admin-row">
+                        <div class="alert-admin-content">
                             <strong style="display: inline-flex; align-items: center; gap: 6px;">${Icons.alert} ${escapeHtml(a.title)}</strong>
                             <p style="margin: 6px 0; font-size: 0.9em; color: var(--text-muted);">${escapeHtml(a.description)}</p>
                             <span style="font-size: 0.8em; color: var(--text-muted);">Опубликовано: ${escapeHtml(a.created_at)}</span>
@@ -1946,8 +1962,8 @@ async function loadVolunteerActiveTasks() {
 
                 return `
                     <div class="card card-accent-warning" style="margin-bottom: 12px;">
-                        <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px;">
-                            <div>
+                        <div class="request-head">
+                            <div class="request-main">
                                 <span style="display: inline-block; vertical-align: middle; margin-right: 6px;">${Icons.category(req.category_id)}</span>
                                 <strong style="font-size: 1.1em;">${escapeHtml(req.title)}</strong>
                                 ${statusBadge}
@@ -1963,7 +1979,7 @@ async function loadVolunteerActiveTasks() {
                                     ${Icons.mapPin} <span>${escapeHtml(req.address)} • Подопечный: <strong>${escapeHtml(req.elderly_name)}</strong> (${escapeHtml(req.elderly_phone)})</span>
                                 </p>
                             </div>
-                            <div>${actions}</div>
+                            <div class="request-actions">${actions}</div>
                         </div>
                     </div>
                 `;
@@ -2064,8 +2080,8 @@ async function loadVolunteerRequests() {
 
             return `
                 <div class="card card-accent-primary" style="margin-bottom: 12px;">
-                    <div style="display: flex; justify-content: space-between; align-items: start; flex-wrap: wrap; gap: 10px;">
-                        <div>
+                    <div class="request-head">
+                        <div class="request-main">
                             <span style="display: inline-block; vertical-align: middle; margin-right: 6px;">${Icons.category(req.category_id)}</span>
                             <strong style="font-size: 20px;">${escapeHtml(req.title)}</strong>
                             <p style="margin: 8px 0; color: var(--text-muted);">${escapeHtml(req.description || '')}</p>
@@ -2076,7 +2092,7 @@ async function loadVolunteerRequests() {
                                 ${Icons.user} <span>Подопечный: ${escapeHtml(req.elderly_name)} (${escapeHtml(req.elderly_phone)})</span>
                             </p>
                         </div>
-                        <div>
+                        <div class="request-actions">
                             ${actionBtn}
                         </div>
                     </div>
@@ -3319,7 +3335,7 @@ async function loadWatchdogTasks() {
 
         tableBody.innerHTML = tasks.map(t => `
             <tr style="background: #fff1f2;">
-                <td><strong>#${t.id}</strong></td>
+                <td class="cell-nowrap"><strong>#${t.id}</strong></td>
                 <td><span class="badge badge-warning">${escapeHtml(t.category_title || 'Задание')}</span></td>
                 <td>
                     <div><strong>${escapeHtml(t.elderly_name || 'Подопечный #' + t.elderly_id)}</strong></div>
@@ -3327,7 +3343,7 @@ async function loadWatchdogTasks() {
                 </td>
                 <td>
                     <div><strong>${escapeHtml(t.volunteer_name || 'Волонтёр #' + t.volunteer_id)}</strong></div>
-                    <div style="font-size: 0.85em; color: var(--text-muted);">${escapeHtml(t.volunteer_phone || '')}</div>
+                    <div class="cell-nowrap" style="font-size: 0.85em; color: var(--text-muted);">${escapeHtml(t.volunteer_phone || '')}</div>
                 </td>
                 <td>
                     <span style="color: var(--danger-color); font-weight: 800; font-size: 1.05em;">
@@ -3337,9 +3353,11 @@ async function loadWatchdogTasks() {
                 </td>
                 <td><span class="badge badge-cancelled">ПРОСРОЧЕНО</span></td>
                 <td>
-                    <button type="button" class="btn btn-outline btn-xs" style="color: var(--danger-color); border-color: var(--danger-color);" onclick="reassignOverdueTask(${t.id})">
-                        ${Icons.cross} Переназначить
-                    </button>
+                    <div class="table-actions">
+                        <button type="button" class="btn btn-outline btn-xs" style="color: var(--danger-color); border-color: var(--danger-color);" onclick="reassignOverdueTask(${t.id})">
+                            ${Icons.cross} Переназначить
+                        </button>
+                    </div>
                 </td>
             </tr>
         `).join('');

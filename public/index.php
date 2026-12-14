@@ -130,11 +130,10 @@ if ($isAuthed) {
 }
 
 // -------------------------------------------------------------------------
-// Guest landing page: "/" is a neutral entry point when the kiosk auto-login
-// is off. It never creates a session by itself; the visitor must choose.
+// Welcome landing page: "/" opens an informational welcome screen for guests
+// with a single entry point to the account login page. No session is created.
 // -------------------------------------------------------------------------
-if (!$isAuthed && $requestUri === '/' && !$hasAuthCookie) {
-    $demoAuthAllowed = \App\Services\AuthService::isDemoAuthAllowed();
+if (!$isAuthed && $requestUri === '/') {
     ?>
 <!DOCTYPE html>
 <html lang="ru">
@@ -145,8 +144,9 @@ if (!$isAuthed && $requestUri === '/' && !$hasAuthCookie) {
     <title>ЗаботаРядом — главная</title>
     <link rel="stylesheet" href="/css/accessibility.css?v=<?php echo @filemtime(__DIR__ . '/css/accessibility.css') ?: time(); ?>">
 </head>
-<body data-initial-role="guest" data-mode="app" class="login-body">
-<div class="login-shell">
+<body data-initial-role="guest" data-mode="app" class="login-body welcome-body">
+<a class="skip-link" href="#mainContent">Перейти к содержимому</a>
+<div class="welcome-shell">
     <header class="login-header">
         <a href="/" class="brand" aria-label="ЗаботаРядом — на главную">
             <svg class="ui-icon ui-icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -164,29 +164,98 @@ if (!$isAuthed && $requestUri === '/' && !$hasAuthCookie) {
                 <svg class="ui-icon ui-icon-md" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
                 <span id="toggleNarrationLabel">Озвучка: вкл</span>
             </button>
+            <button id="toggleSeniorMode" class="btn btn-outline" title="Переключить крупный режим">
+                <svg class="ui-icon ui-icon-md" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+                Крупный шрифт
+            </button>
         </div>
     </header>
 
-    <main class="login-main">
-        <section class="login-card" aria-labelledby="guestTitle">
-            <h1 id="guestTitle">Добро пожаловать</h1>
-            <p class="login-sub">Платформа взаимной помощи пожилым людям</p>
-            <p class="login-notice">Выберите, как продолжить.</p>
+    <main class="welcome-main" id="mainContent">
+        <section class="welcome-hero" aria-labelledby="welcomeTitle">
+            <span class="welcome-eyebrow">Республика Беларусь • ТЦСОН</span>
+            <h1 id="welcomeTitle">ЗаботаРядом</h1>
+            <p class="welcome-lead">Веб-платформа взаимной помощи пожилым людям и волонтёрской поддержки. Здесь можно узнать, как заказать помощь, стать волонтёром и защититься от мошенников.</p>
+            <div class="welcome-actions">
+                <a href="/login" class="btn btn-primary welcome-login-btn">
+                    <svg class="ui-icon ui-icon-md" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>
+                    Войти в аккаунт
+                </a>
+                <a href="#welcome-materials" class="btn btn-outline">Читать приветственные материалы</a>
+            </div>
+            <p class="welcome-hint">Вход по номеру телефона и паролю — для подопечных, волонтёров, координаторов и администраторов.</p>
+        </section>
 
-            <?php if ($demoAuthAllowed): ?>
-            <form method="post" action="/api/auth/device" style="margin: 0;">
-                <button type="submit" class="btn btn-primary" style="width: 100%; min-height: 64px; font-size: 1.15em;">
-                    Я подопечный — продолжить без пароля
-                </button>
-            </form>
-            <p class="login-note" style="margin-top: 10px;">Демонстрационный режим: откроется тестовый профиль подопечного.</p>
-            <?php else: ?>
-            <p class="login-note">Подопечным: обратитесь к координатору ТЦСОН, чтобы настроить это устройство.</p>
-            <?php endif; ?>
+        <section id="welcome-materials" class="welcome-materials" aria-labelledby="welcomeMaterialsTitle">
+            <h2 id="welcomeMaterialsTitle">Приветственные материалы</h2>
+            <p class="welcome-section-note">Короткие памятки о том, как работает платформа, и что важно помнить о безопасности.</p>
 
-            <a href="/login" class="btn btn-outline" style="width: 100%; margin-top: 14px; min-height: 56px; text-decoration: none; display: inline-flex; align-items: center; justify-content: center;">
-                Вход для сотрудников ТЦСОН и волонтёров
-            </a>
+            <div class="welcome-grid">
+                <article class="card welcome-card">
+                    <span class="welcome-card-icon" aria-hidden="true">
+                        <svg class="ui-icon ui-icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
+                    </span>
+                    <h3>Как получить помощь</h3>
+                    <ol class="welcome-list">
+                        <li>Войдите в аккаунт подопечного по телефону и паролю.</li>
+                        <li>Выберите вид помощи и опишите просьбу текстом или голосом.</li>
+                        <li>Дождитесь волонтёра и проверьте кодовое слово при личной встрече.</li>
+                    </ol>
+                </article>
+
+                <article class="card welcome-card">
+                    <span class="welcome-card-icon" aria-hidden="true">
+                        <svg class="ui-icon ui-icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m16 11 2 2 4-4"/></svg>
+                    </span>
+                    <h3>Как стать волонтёром</h3>
+                    <ul class="welcome-list">
+                        <li>Войдите в кабинет волонтёра и дождитесь проверки координатором ТЦСОН.</li>
+                        <li>Берите заявки рядом с вами из живой ленты.</li>
+                        <li>Подтверждайте визит кодовым словом подопечного и геолокацией.</li>
+                    </ul>
+                </article>
+
+                <article class="card welcome-card">
+                    <span class="welcome-card-icon" aria-hidden="true">
+                        <svg class="ui-icon ui-icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+                    </span>
+                    <h3>Защита от мошенников</h3>
+                    <ul class="welcome-list">
+                        <li>Никому не сообщайте коды из СМС, ПИН-коды и пароли.</li>
+                        <li>Слова «безопасный счёт», «следователь», «замена счётчика» — повод насторожиться.</li>
+                        <li>Подозрительную фразу можно проверить в разделе «Проверка на мошенничество».</li>
+                    </ul>
+                </article>
+
+                <article class="card welcome-card">
+                    <span class="welcome-card-icon" aria-hidden="true">
+                        <svg class="ui-icon ui-icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                    </span>
+                    <h3>Кодовое слово и безопасность</h3>
+                    <p>Для каждой заявки создаётся проверочное слово. Волонтёр должен назвать его у входной двери. Не открывайте дверь, если слово не совпадает.</p>
+                </article>
+
+                <article class="card welcome-card">
+                    <span class="welcome-card-icon" aria-hidden="true">
+                        <svg class="ui-icon ui-icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg>
+                    </span>
+                    <h3>Координаторам и администраторам</h3>
+                    <p>Координатор ведёт заявки, волонтёров, SOS и оповещения своего региона. Администратор управляет системой по всей стране, доступом, категориями помощи и обучающими материалами.</p>
+                </article>
+
+                <article class="card welcome-card">
+                    <span class="welcome-card-icon" aria-hidden="true">
+                        <svg class="ui-icon ui-icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                    </span>
+                    <h3>Полезные телефоны</h3>
+                    <ul class="welcome-list welcome-contacts">
+                        <li><strong>112</strong> — экстренные службы и МЧС</li>
+                        <li><strong>102</strong> — милиция</li>
+                        <li><strong>103</strong> — скорая медицинская помощь</li>
+                        <li><strong>8-801-100-8-801</strong> — горячая линия ТЦСОН</li>
+                    </ul>
+                </article>
+            </div>
         </section>
     </main>
 
@@ -210,7 +279,7 @@ if (!$isAuthed && $requestUri === '/' && !$hasAuthCookie) {
 if (!$isAuthed || $requestUri === '/login') {
     $loginNotice = isset($_GET['expired'])
         ? 'Сессия истекла. Войдите снова.'
-        : 'Вход для сотрудников ТЦСОН и волонтёров.';
+        : 'Вход для подопечных, волонтёров и сотрудников ТЦСОН.';
     ?>
 <!DOCTYPE html>
 <html lang="ru">
@@ -245,8 +314,8 @@ if (!$isAuthed || $requestUri === '/login') {
 
     <main class="login-main">
         <section class="login-card" aria-labelledby="loginTitle">
-            <h1 id="loginTitle">Вход в систему</h1>
-            <p class="login-sub">Для координаторов, администраторов и волонтёров</p>
+            <h1 id="loginTitle">Вход в аккаунт</h1>
+            <p class="login-sub">Для подопечных, волонтёров, координаторов и администраторов</p>
             <p id="gateMessage" class="login-notice"><?php echo htmlspecialchars($loginNotice); ?></p>
 
             <form id="sessionGateForm" autocomplete="on" novalidate>
@@ -264,18 +333,6 @@ if (!$isAuthed || $requestUri === '/login') {
                 <div id="gateError" class="alert-banner alert-banner-danger" style="display: none; margin-bottom: 14px;" role="alert"></div>
                 <button type="submit" class="btn btn-primary" id="loginSubmitBtn" style="width: 100%; min-height: 56px; font-size: 1.1em;">Войти</button>
             </form>
-
-            <?php if (\App\Services\AuthService::isDemoAuthAllowed()): ?>
-            <div style="margin-top: 16px; padding: 12px; background: var(--card-bg, #f8fafc); border-radius: 8px; border: 1px dashed var(--border-color, #cbd5e1);">
-                <div style="font-size: 0.85em; font-weight: 600; color: var(--text-muted); margin-bottom: 8px;">Быстрый выбор роли для тестирования:</div>
-                <div style="display: flex; gap: 6px; flex-wrap: wrap;">
-                    <button type="button" class="btn btn-outline btn-xs" onclick="fillDemoLogin('+375299999999', 'password123')">Администратор</button>
-                    <button type="button" class="btn btn-outline btn-xs" onclick="fillDemoLogin('+375295556677', 'password123')">Координатор</button>
-                    <button type="button" class="btn btn-outline btn-xs" onclick="fillDemoLogin('+375292223344', 'password123')">Волонтёр</button>
-                    <button type="button" class="btn btn-outline btn-xs" onclick="fillDemoLogin('+375291112233', 'password123')">Подопечный</button>
-                </div>
-            </div>
-            <?php endif; ?>
 
             <button type="button" id="showResetFormBtn" class="btn btn-outline" style="width: 100%; margin-top: 12px;">Забыли пароль?</button>
 
@@ -307,7 +364,7 @@ if (!$isAuthed || $requestUri === '/login') {
             </div>
 
             <div class="login-note">
-                Вы подопечный? <a href="/">Вернитесь на главную</a> и выберите «Продолжить без пароля».
+                <a href="/">Вернуться на главную</a> к приветственным материалам.
             </div>
         </section>
     </main>
@@ -917,13 +974,13 @@ $sessionRoleName = $isAuthed ? ($roleNames[$roleCode] ?? $roleCode) : '';
                         <h3><?php echo $isCoordinator ? 'Реестр заявок: ' . htmlspecialchars($coordinatorRegionName) : 'Реестр заявок Республики Беларусь'; ?></h3>
                         <p style="color: var(--text-muted); font-size: 0.9em;">Полный контроль исполнения обращений граждан</p>
                     </div>
-                    <div style="display: flex; gap: 8px;">
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
                         <button class="btn btn-outline btn-sm" onclick="loadAdminRequests('all')">Все</button>
                         <button class="btn btn-outline btn-sm" onclick="loadAdminRequests('open')">Открытые</button>
                         <button class="btn btn-outline btn-sm" onclick="loadAdminRequests('in_progress')">В работе</button>
                         <button class="btn btn-outline btn-sm" onclick="loadAdminRequests('completed')">Выполненные</button>
                         <?php if ($isAdmin): ?>
-                        <select id="adminRegionFilter" class="form-control" aria-label="Фильтр заявок по региону" style="max-width: 240px; min-height: 38px;" onchange="loadAdminRequests('all', this.value)">
+                        <select id="adminRegionFilter" class="form-control" aria-label="Фильтр заявок по региону" style="width: auto; max-width: 240px; min-height: 44px;" onchange="loadAdminRequests('all', this.value)">
                             <option value="">Вся Беларусь</option>
                             <?php foreach ($regionsList as $rg): ?>
                                 <option value="<?php echo htmlspecialchars($rg['code']); ?>"><?php echo htmlspecialchars($rg['name']); ?></option>
@@ -933,24 +990,8 @@ $sessionRoleName = $isAuthed ? ($roleNames[$roleCode] ?? $roleCode) : '';
                     </div>
                 </div>
 
-                <div class="data-table-container">
-                    <table class="data-table">
-                        <thead>
-                            <tr>
-                                <th>№</th>
-                                <th>Категория</th>
-                                <th>Подопечный / Адрес</th>
-                                <th>Описание</th>
-                                <th>Кодовое слово</th>
-                                <th>Волонтёр</th>
-                                <th>Статус</th>
-                                <th>Действия</th>
-                            </tr>
-                        </thead>
-                        <tbody id="adminRequestsTableBody">
-                            <tr><td colspan="8" style="text-align: center;">Загрузка заявок...</td></tr>
-                        </tbody>
-                    </table>
+                <div id="adminRequestsTableBody" class="admin-request-list" aria-live="polite">
+                    <p style="text-align: center; color: var(--text-muted);">Загрузка заявок...</p>
                 </div>
             </div>
 

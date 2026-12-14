@@ -147,12 +147,16 @@ $guestCookie = headerValue($guest['headers'], 'Set-Cookie');
 assertAuth('Guest page returns HTTP 200', $guest['code'] === 200, "HTTP {$guest['code']}");
 assertAuth('Guest page does not set an auth cookie', !str_contains($guestCookie, 'auth_token='));
 assertAuth(
-    'Guest page offers the explicit senior entry',
-    str_contains($guest['body'], 'продолжить без пароля')
+    'Guest page offers the account login button',
+    str_contains($guest['body'], 'Войти в аккаунт')
 );
 assertAuth(
-    'Guest page offers the staff login',
-    str_contains($guest['body'], 'Вход для сотрудников')
+    'Guest page shows welcome materials',
+    str_contains($guest['body'], 'Приветственные материалы')
+);
+assertAuth(
+    'Guest page does not expose demo passwordless login',
+    !str_contains($guest['body'], 'продолжить без пароля')
 );
 assertAuth(
     'Guest page does not render a specific senior identity',
