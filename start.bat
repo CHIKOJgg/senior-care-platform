@@ -1,11 +1,65 @@
 @echo off
 chcp 65001 > nul
+setlocal EnableExtensions EnableDelayedExpansion
 echo ===================================================
-echo   Запуск «ЗаботаРядом» (MySQL + PHP)
+echo   Запуск «ЗаботаРядом» (Production: Nginx + PHP + MySQL)
 echo ===================================================
 echo.
-echo Запускаю development-стек: MySQL 8 + PHP 8.2.
-echo После старта откройте http://localhost:8000
-echo Остановка: Ctrl+C, затем "docker compose down".
+if not exist ".env.prod" (
+    echo [ОШИБКА] Не найден файл .env.prod.
+    echo Скопируйте .env.prod.example в .env.prod и заполните значения.
+    pause
+    exit /b 1
+)
+
+docker info >nul 2>&1
+if not errorlevel 1 goto docker_ready
+
+echo Docker Engine не запущен. Пытаюсь запустить Docker Desktop...
+set "DOCKER_DESKTOP="
+if exist "%ProgramFiles%\Docker\Docker\Docker Desktop.exe" set "DOCKER_DESKTOP=%ProgramFiles%\Docker\Docker\Docker Desktop.exe"
+if not defined DOCKER_DESKTOP if exist "%ProgramFiles(x86)%\Docker\Docker\Docker Desktop.exe" set "DOCKER_DESKTOP=%ProgramFiles(x86)%\Docker\Docker\Docker Desktop.exe"
+if not defined DOCKER_DESKTOP if exist "%LOCALAPPDATA%\Programs\DockerDesktop\Docker Desktop.exe" set "DOCKER_DESKTOP=%LOCALAPPDATA%\Programs\DockerDesktop\Docker Desktop.exe"
+if not defined DOCKER_DESKTOP if exist "%LOCALAPPDATA%\Programs\Docker\Docker\Docker Desktop.exe" set "DOCKER_DESKTOP=%LOCALAPPDATA%\Programs\Docker\Docker\Docker Desktop.exe"
+if not defined DOCKER_DESKTOP (
+    echo [ОШИБКА] Docker Desktop не найден.
+    echo Установите и запустите Docker Desktop, затем повторите запуск.
+    pause
+    exit /b 1
+)
+
+start "" "!DOCKER_DESKTOP!"
+echo Ожидаю готовность Docker Engine (до 120 секунд)...
+set /a WAIT_COUNT=0
+:wait_docker
+docker info >nul 2>&1
+if not errorlevel 1 goto docker_ready
+set /a WAIT_COUNT+=1
+if !WAIT_COUNT! GEQ 120 (
+    echo [ОШИБКА] Docker Engine не запустился за 120 секунд.
+    echo Откройте Docker Desktop, дождитесь статуса Running и запустите start.bat снова.
+    pause
+    exit /b 1
+)
+ping -n 2 127.0.0.1 >nul
+goto wait_docker
+
+:docker_ready
+echo Docker готов.
 echo.
-docker compose up --build
+echo Запускаю production-стек: приложение, MySQL, Caddy и мониторинг.
+echo База заполняется учётными записями из README (SEED_DEMO=true).
+echo После старта откройте http://localhost
+echo Остановка: docker compose --env-file .env.prod -f docker-compose.prod.yml down
+echo.
+set SEED_DEMO=true
+docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
+if errorlevel 1 (
+    echo [ОШИБКА] Не удалось запустить production-стек.
+    pause
+    exit /b 1
+)
+echo.
+echo Ожидание готовности приложения...
+ping -n 9 127.0.0.1 >nul
+start "" "http://localhost"
