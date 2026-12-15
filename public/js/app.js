@@ -523,14 +523,49 @@ function initResetCodeForm() {
     });
 }
 
-function prefillElderlyAddress() {
-    if (!currentUser || currentUser.role_code !== 'elderly') return;
+function applyRequestAddressMode(mode, options = {}) {
+    const isOther = mode === 'other';
     const addressInput = document.getElementById('requestAddress');
-    if (!addressInput || addressInput.value.trim() !== '') return;
-    const profileAddress = currentUser.profile && currentUser.profile.address
+    const label = document.getElementById('requestAddressLabel');
+    const hint = document.getElementById('requestAddressHint');
+    const profileAddress = currentUser && currentUser.profile && currentUser.profile.address
         ? String(currentUser.profile.address).trim()
         : '';
-    if (profileAddress) addressInput.value = profileAddress;
+
+    const residenceRadio = document.getElementById('requestAddressModeResidence');
+    const otherRadio = document.getElementById('requestAddressModeOther');
+    if (residenceRadio) residenceRadio.checked = !isOther;
+    if (otherRadio) otherRadio.checked = isOther;
+
+    if (addressInput) {
+        addressInput.readOnly = !isOther;
+        addressInput.setAttribute('aria-readonly', isOther ? 'false' : 'true');
+        if (isOther) {
+            addressInput.placeholder = 'Город, улица, дом или ориентир (например, ресторан «...»)';
+            if (!options.keepValue && addressInput.value.trim() === profileAddress) {
+                addressInput.value = '';
+            }
+        } else {
+            addressInput.placeholder = 'Город, улица, дом, квартира';
+            if (profileAddress) addressInput.value = profileAddress;
+        }
+    }
+    if (label) {
+        label.textContent = isOther
+            ? 'Адрес, куда нужна помощь (место встречи или получения):'
+            : 'Адрес места проживания:';
+    }
+    if (hint) {
+        hint.textContent = isOther
+            ? 'Укажите место, где нужна помощь (например, ресторан, поликлиника, магазин). Волонтёры подбираются по этому адресу, а не по адресу проживания.'
+            : 'Волонтёры подбираются по этому адресу. Чтобы помочь в другом месте, выберите «Другой адрес».';
+    }
+}
+
+function prefillElderlyAddress() {
+    if (!currentUser || currentUser.role_code !== 'elderly') return;
+    const selectedMode = document.querySelector('input[name="requestAddressMode"]:checked');
+    applyRequestAddressMode(selectedMode ? selectedMode.value : 'residence');
 }
 
 function setCurrentUser(user) {
@@ -2693,15 +2728,35 @@ function initForms() {
     const requestDesc = document.getElementById('requestDescription');
 
     if (helpForm) {
+        document.querySelectorAll('input[name="requestAddressMode"]').forEach(radio => {
+            radio.addEventListener('change', () => {
+                if (radio.checked) applyRequestAddressMode(radio.value);
+            });
+        });
+        const initialAddressMode = document.querySelector('input[name="requestAddressMode"]:checked');
+        applyRequestAddressMode(initialAddressMode ? initialAddressMode.value : 'residence', { keepValue: true });
+
         helpForm.addEventListener('submit', async (e) => {
             e.preventDefault();
             if (!beginFormSubmit(helpForm)) return;
             try {
             const catId = selectedCatInput ? selectedCatInput.value : 1;
             const desc = requestDesc ? requestDesc.value.trim() : '';
-            const address = document.getElementById('requestAddress')?.value
-                || document.getElementById('requestRegion')?.selectedOptions?.[0]?.textContent?.trim()
-                || 'Республика Беларусь';
+            const addressMode = document.querySelector('input[name="requestAddressMode"]:checked')?.value || 'residence';
+            const addressInput = document.getElementById('requestAddress');
+            let address = addressInput ? addressInput.value.trim() : '';
+            if (addressMode === 'residence' && !address && currentUser && currentUser.profile) {
+                address = String(currentUser.profile.address || '').trim();
+            }
+            if (addressMode === 'other' && !address) {
+                alert('Укажите адрес, куда нужна помощь (например, ресторан, поликлиника или магазин).');
+                if (addressInput) addressInput.focus();
+                return;
+            }
+            if (!address) {
+                address = document.getElementById('requestRegion')?.selectedOptions?.[0]?.textContent?.trim()
+                    || 'Республика Беларусь';
+            }
             const purchaseList = document.getElementById('requestPurchaseList')?.value.trim() || '';
             const purchaseBudgetRaw = document.getElementById('requestPurchaseBudget')?.value;
             const receiptRequired = Boolean(document.getElementById('requestReceiptRequired')?.checked);

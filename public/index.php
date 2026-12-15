@@ -646,10 +646,23 @@ $sessionRoleName = $isAuthed ? ($roleNames[$roleCode] ?? $roleCode) : '';
                             <?php endforeach; ?>
                         </select>
                     </div>
+                    <fieldset class="form-group" style="border: 0; padding: 0; margin-bottom: 18px;">
+                        <legend class="form-label" style="padding: 0;">Где нужна помощь?</legend>
+                        <div class="address-mode-options">
+                            <label class="address-mode-option" for="requestAddressModeResidence">
+                                <input type="radio" name="requestAddressMode" id="requestAddressModeResidence" value="residence" checked>
+                                <span>По месту проживания</span>
+                            </label>
+                            <label class="address-mode-option" for="requestAddressModeOther">
+                                <input type="radio" name="requestAddressMode" id="requestAddressModeOther" value="other">
+                                <span>Другой адрес (поликлиника, магазин, ресторан и т. п.)</span>
+                            </label>
+                        </div>
+                    </fieldset>
                     <div class="form-group">
-                        <label class="form-label" for="requestAddress">Адрес, по которому нужна помощь:</label>
-                        <input type="text" id="requestAddress" class="form-control" placeholder="Город, улица, дом, квартира">
-                        <p style="margin-top: 6px; font-size: 0.86em; color: var(--text-muted);">Волонтёры подбираются по этому адресу. Если вы измените адрес, изменится и зона поиска.</p>
+                        <label class="form-label" for="requestAddress" id="requestAddressLabel">Адрес места проживания:</label>
+                        <input type="text" id="requestAddress" class="form-control" placeholder="Город, улица, дом, квартира" readonly aria-readonly="true">
+                        <p id="requestAddressHint" style="margin-top: 6px; font-size: 0.86em; color: var(--text-muted);">Волонтёры подбираются по этому адресу. Чтобы помочь в другом месте, выберите «Другой адрес».</p>
                     </div>
                     <div class="form-group consent-group" style="margin: 16px 0;">
                         <label class="checkbox-label" for="requestConsentCheckbox" style="display: flex; align-items: flex-start; gap: 12px; cursor: pointer;">
