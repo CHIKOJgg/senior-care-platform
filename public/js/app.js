@@ -523,6 +523,16 @@ function initResetCodeForm() {
     });
 }
 
+function prefillElderlyAddress() {
+    if (!currentUser || currentUser.role_code !== 'elderly') return;
+    const addressInput = document.getElementById('requestAddress');
+    if (!addressInput || addressInput.value.trim() !== '') return;
+    const profileAddress = currentUser.profile && currentUser.profile.address
+        ? String(currentUser.profile.address).trim()
+        : '';
+    if (profileAddress) addressInput.value = profileAddress;
+}
+
 function setCurrentUser(user) {
     currentUser = user;
     const display = document.getElementById('currentUserDisplay');
@@ -538,6 +548,7 @@ function setCurrentUser(user) {
         const volName = document.getElementById('volNameDisplay');
         if (volName) volName.innerText = `${user.name} (ID #${user.id})`;
     }
+    prefillElderlyAddress();
 }
 
 // =========================================================================
@@ -909,6 +920,7 @@ function initAdminSubnav() {
             if (targetId === 'admin-requests') loadAdminRequests();
             if (targetId === 'admin-alerts') loadAdminAlerts();
             if (targetId === 'admin-watchdog') loadWatchdogTasks();
+            if (targetId === 'admin-elderly') loadElderlyProfiles();
             if (targetId === 'admin-access') loadCoordinatorRegions();
             if (targetId === 'admin-content') loadAdminContent();
         });
@@ -1234,6 +1246,150 @@ function showFormMessage(elementId, text, ok) {
     el.className = 'alert-banner ' + (ok ? 'alert-banner-success' : 'alert-banner-danger');
     el.style.display = 'block';
 }
+
+// =========================================================================
+// 4c. Admin: elderly profiles and residence address editing
+// =========================================================================
+let elderlyProfilesCache = [];
+
+function renderElderlyProfiles(query = '') {
+    const tbody = document.getElementById('elderlyProfilesTableBody');
+    if (!tbody) return;
+    const needle = String(query || '').trim().toLowerCase();
+    const list = elderlyProfilesCache.filter(p => {
+        if (!needle) return true;
+        const haystack = `${p.name || ''} ${p.phone || ''} ${p.address || ''}`.toLowerCase();
+        return haystack.includes(needle);
+    });
+    if (elderlyProfilesCache.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; color: var(--text-muted); padding: 18px;">Подопечные не найдены</td></tr>`;
+        return;
+    }
+    if (list.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; color: var(--text-muted); padding: 18px;">По запросу ничего не найдено</td></tr>`;
+        return;
+    }
+    tbody.innerHTML = list.map(p => `
+        <tr>
+            <td class="cell-nowrap"><strong>#${p.id}</strong></td>
+            <td><strong>${escapeHtml(p.name || '')}</strong></td>
+            <td><span class="cell-nowrap">${escapeHtml(p.phone || '')}</span></td>
+            <td>${escapeHtml(p.region_name || p.region_code || '')}</td>
+            <td style="min-width: 240px;">${escapeHtml(p.address || '—')}</td>
+            <td>${Number(p.active_requests_count || 0)}</td>
+            <td>
+                <div class="table-actions">
+                    <button type="button" class="btn btn-outline btn-xs" onclick="openElderlyAddressModal(${p.id})">Изменить адрес</button>
+                </div>
+            </td>
+        </tr>
+    `).join('');
+}
+
+function filterElderlyProfiles(query) {
+    renderElderlyProfiles(query);
+}
+window.filterElderlyProfiles = filterElderlyProfiles;
+
+async function loadElderlyProfiles() {
+    const tbody = document.getElementById('elderlyProfilesTableBody');
+    if (!tbody) return;
+    try {
+        const res = await authFetch('/api/admin/elderly');
+        const json = await res.json();
+        if (!res.ok || !json.success) {
+            tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; color: var(--danger-color); padding: 18px;">${escapeHtml(json.error || 'Не удалось загрузить список подопечных')}</td></tr>`;
+            return;
+        }
+        elderlyProfilesCache = Array.isArray(json.data) ? json.data : [];
+        const search = document.getElementById('elderlyProfileSearch')?.value || '';
+        renderElderlyProfiles(search);
+    } catch (e) {
+        console.error('Failed to load elderly profiles', e);
+        tbody.innerHTML = `<tr><td colspan="7" style="text-align: center; color: var(--danger-color); padding: 18px;">Ошибка сети при загрузке подопечных</td></tr>`;
+    }
+}
+window.loadElderlyProfiles = loadElderlyProfiles;
+
+function openElderlyAddressModal(id) {
+    const person = elderlyProfilesCache.find(p => Number(p.id) === Number(id));
+    if (!person) return;
+    const modal = document.getElementById('editElderlyAddressModal');
+    if (!modal) return;
+    document.getElementById('editElderlyId').value = person.id;
+    document.getElementById('editElderlyName').textContent = `${person.name || ''} (${person.phone || ''})`;
+    document.getElementById('editElderlyAddress').value = person.address || '';
+    document.getElementById('editElderlySyncRequests').checked = true;
+    const msg = document.getElementById('editElderlyAddressMessage');
+    if (msg) msg.style.display = 'none';
+    const submit = document.getElementById('editElderlyAddressSubmit');
+    if (submit) {
+        submit.disabled = false;
+        submit.textContent = 'Сохранить адрес';
+    }
+    modal.style.display = 'flex';
+    const input = document.getElementById('editElderlyAddress');
+    if (input) {
+        input.focus();
+        input.select();
+    }
+}
+window.openElderlyAddressModal = openElderlyAddressModal;
+
+function closeElderlyAddressModal() {
+    const modal = document.getElementById('editElderlyAddressModal');
+    if (modal) modal.style.display = 'none';
+}
+window.closeElderlyAddressModal = closeElderlyAddressModal;
+
+async function submitElderlyAddress(event) {
+    if (event) event.preventDefault();
+    const idInput = document.getElementById('editElderlyId');
+    const addressInput = document.getElementById('editElderlyAddress');
+    const syncInput = document.getElementById('editElderlySyncRequests');
+    const submitBtn = document.getElementById('editElderlyAddressSubmit');
+    const id = idInput ? idInput.value : '';
+    const address = addressInput ? addressInput.value.trim() : '';
+    if (!id) return false;
+    if (!address) {
+        showFormMessage('editElderlyAddressMessage', 'Укажите новый адрес проживания', false);
+        return false;
+    }
+    if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Сохранение...';
+    }
+    try {
+        const res = await authFetch(`/api/admin/elderly/${encodeURIComponent(id)}/address`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                address,
+                sync_requests: syncInput ? syncInput.checked : true
+            })
+        });
+        const json = await res.json();
+        if (res.ok && json.success) {
+            closeElderlyAddressModal();
+            alert(json.message || 'Адрес сохранён');
+            await loadElderlyProfiles();
+            loadAdminRequests();
+            loadAdminAnalytics();
+        } else {
+            showFormMessage('editElderlyAddressMessage', json.error || 'Не удалось сохранить адрес', false);
+        }
+    } catch (e) {
+        console.error('Error updating elderly address', e);
+        showFormMessage('editElderlyAddressMessage', 'Ошибка сети при сохранении адреса', false);
+    } finally {
+        if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Сохранить адрес';
+        }
+    }
+    return false;
+}
+window.submitElderlyAddress = submitElderlyAddress;
 
 async function loadCoordinatorRegions() {
     const container = document.getElementById('coordinatorRegionsList');
@@ -2582,24 +2738,6 @@ function initForms() {
 
             const regionSelect = document.getElementById('requestRegion');
             const regionCode = regionSelect?.value || '';
-            const selectedRegion = regionSelect?.selectedOptions?.[0];
-            let reqLat = selectedRegion?.dataset?.lat ? parseFloat(selectedRegion.dataset.lat) : 53.9168;
-            let reqLon = selectedRegion?.dataset?.lon ? parseFloat(selectedRegion.dataset.lon) : 27.5862;
-            if (navigator.geolocation) {
-                try {
-                    const pos = await new Promise((resolve, reject) => {
-                        navigator.geolocation.getCurrentPosition(resolve, reject, {
-                            enableHighAccuracy: true,
-                            timeout: 2500,
-                            maximumAge: 60000
-                        });
-                    });
-                    reqLat = pos.coords.latitude;
-                    reqLon = pos.coords.longitude;
-                } catch (geoErr) {
-                    // Keep the regional centre as a fallback.
-                }
-            }
 
             try {
                 const res = await authFetch('/api/requests', {
@@ -2614,9 +2752,7 @@ function initForms() {
                         purchase_list: purchaseList || null,
                         purchase_budget: purchaseBudgetRaw !== '' ? Number(purchaseBudgetRaw) : null,
                         receipt_required: receiptRequired,
-                        address: address,
-                        latitude: reqLat,
-                        longitude: reqLon
+                        address: address
                     })
                 });
                 const data = await res.json();
@@ -2624,6 +2760,7 @@ function initForms() {
                     showCreatedModal(data.secret_code);
                     helpForm.reset();
                     resetCategorySelection();
+                    prefillElderlyAddress();
                     loadElderlyRequests();
                     loadVolunteerRequests();
                 } else {
@@ -2676,13 +2813,23 @@ function initForms() {
 
                     const advice = Array.isArray(r.advice) ? r.advice : [];
                     const aiSignals = Array.isArray(r.ai_signals) ? r.ai_signals : [];
-                    const aiUsed = !!(r.ai && r.ai.used);
-                    const engineLabel = aiUsed
-                        ? 'ИИ + встроенные правила' + (r.ai.model ? ` (${escapeHtml(r.ai.model)})` : '')
-                        : 'встроенные правила';
+                    const ai = r.ai || {};
+                    const aiUsed = !!ai.used;
+                    let engineLabel;
+                    if (aiUsed) {
+                        engineLabel = 'ИИ + встроенные правила' + (ai.model ? ` (${escapeHtml(ai.model)})` : '');
+                    } else if (ai.configured === false) {
+                        engineLabel = 'встроенные правила (ИИ не подключён: не задан AI_API_KEY)';
+                    } else if (ai.error === 'rate_limited') {
+                        engineLabel = 'встроенные правила (дневной лимит ИИ исчерпан)';
+                    } else if (ai.error === 'unavailable') {
+                        engineLabel = 'встроенные правила (ИИ временно недоступен)';
+                    } else {
+                        engineLabel = 'встроенные правила';
+                    }
 
                     fraudResultBox.innerHTML = `
-                        <h4>Вердикт ИИ-детектора:</h4>
+                        <h4>Результат проверки:</h4>
                         <p style="margin: 8px 0; font-weight: bold;">${escapeHtml(r.summary)}</p>
                         ${advice.length ? `<div style="margin: 10px 0;"><strong>Что делать:</strong><ul style="margin: 6px 0 0 20px;">${advice.map(a => `<li>${escapeHtml(a)}</li>`).join('')}</ul></div>` : ''}
                         ${(r.danger_matches || []).map(m => `<p style="display: flex; align-items: center; gap: 6px;">${Icons.cross} <span><strong>Паттерн:</strong> «${escapeHtml(m.pattern)}» — ${escapeHtml(m.advice)}</span></p>`).join('')}

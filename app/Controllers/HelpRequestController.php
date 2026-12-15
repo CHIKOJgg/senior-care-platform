@@ -15,6 +15,7 @@ use App\Models\RequestCandidate;
 use App\Services\GeoMatchingService;
 use App\Services\SecurityService;
 use App\Services\DataMaskingService;
+use App\Services\AddressGeocodingService;
 use App\Services\RegionService;
 use App\Services\VolunteerAssignmentService;
 
@@ -212,14 +213,39 @@ class HelpRequestController
             Router::json(['error' => 'GPS-координаты вне допустимого диапазона (latitude: -90..90, longitude: -180..180)'], 400);
         }
 
-        $regionCode = RegionService::normalize(
-            isset($input['region_code']) ? (string)$input['region_code'] : null,
-            $latInput,
-            $lonInput
-        );
-        $regionCenter = RegionService::center($regionCode);
-        $lat = $latInput ?? $regionCenter['lat'];
-        $lon = $lonInput ?? $regionCenter['lon'];
+        // The address entered in the request form is authoritative for
+        // volunteer matching. Never let the elderly profile's stored address
+        // or the browser's current geolocation override a different address
+        // typed by the user.
+        $addressGeo = AddressGeocodingService::resolve($address);
+        if ($addressGeo !== null) {
+            $regionCode = $addressGeo['region_code'];
+            $lat = $addressGeo['latitude'];
+            $lon = $addressGeo['longitude'];
+            // Keep precise API-supplied coordinates only when they belong to
+            // the same settlement and are within 1 km of the resolved address.
+            if ($hasCoords
+                && RegionService::nearest($latInput, $lonInput) === $regionCode
+                && GeoMatchingService::calculateDistanceMeters(
+                    $latInput,
+                    $lonInput,
+                    $addressGeo['latitude'],
+                    $addressGeo['longitude']
+                ) <= 1000.0
+            ) {
+                $lat = $latInput;
+                $lon = $lonInput;
+            }
+        } else {
+            $regionCode = RegionService::normalize(
+                isset($input['region_code']) ? (string)$input['region_code'] : null,
+                $latInput,
+                $lonInput
+            );
+            $regionCenter = RegionService::center($regionCode);
+            $lat = $latInput ?? $regionCenter['lat'];
+            $lon = $lonInput ?? $regionCenter['lon'];
+        }
         if ($address === '') {
             $address = 'Республика Беларусь, ' . RegionService::name($regionCode);
         }

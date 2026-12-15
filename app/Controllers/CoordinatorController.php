@@ -6,16 +6,20 @@ namespace App\Controllers;
 
 use App\Core\Router;
 use App\Core\Logger;
+use App\Core\Database;
 use App\Services\AuthService;
 use App\Models\HelpRequest;
 use App\Models\RequestCandidate;
 use App\Models\VolunteerProfile;
+use App\Models\ElderlyProfile;
 use App\Models\FraudAlert;
 use App\Models\SosAlert;
 use App\Models\Category;
 use App\Models\EducationalMaterial;
 use App\Models\VolunteerTrainingAssignment;
 use App\Models\User;
+use App\Services\AddressGeocodingService;
+use App\Services\GeoMatchingService;
 use App\Services\RegionService;
 use App\Services\TaskWatchdogService;
 use App\Services\VolunteerAssignmentService;
@@ -792,5 +796,200 @@ class CoordinatorController
 
         $res = TaskWatchdogService::reassignTask($reqId, (int)$admin['user_id']);
         Router::json($res);
+    }
+
+    /**
+     * List elderly people with their residence addresses for the admin panel.
+     * Route: GET /api/admin/elderly
+     */
+    public function elderlyProfiles(): void
+    {
+        AuthService::requireAuth(['admin']);
+        $rows = User::query("
+            SELECT u.id, u.name, u.phone, u.region_code AS user_region_code,
+                   ep.address, ep.latitude, ep.longitude, ep.region_code,
+                   (SELECT COUNT(*) FROM help_requests hr
+                     WHERE hr.elderly_id = u.id
+                       AND hr.status IN ('open', 'in_progress')) AS active_requests_count
+            FROM users u
+            JOIN roles r ON r.id = u.role_id
+            JOIN elderly_profiles ep ON ep.user_id = u.id
+            WHERE r.code = 'elderly'
+            ORDER BY u.name ASC, u.id ASC
+        ");
+        foreach ($rows as &$row) {
+            $row['id'] = (int)$row['id'];
+            $row['latitude'] = $row['latitude'] !== null ? (float)$row['latitude'] : null;
+            $row['longitude'] = $row['longitude'] !== null ? (float)$row['longitude'] : null;
+            $row['active_requests_count'] = (int)($row['active_requests_count'] ?? 0);
+            $row['region_code'] = RegionService::normalize(
+                $row['region_code'] ?? $row['user_region_code'] ?? null,
+                $row['latitude'],
+                $row['longitude']
+            );
+            $row['region_name'] = RegionService::name($row['region_code']);
+            unset($row['user_region_code']);
+        }
+        unset($row);
+
+        Router::json([
+            'success' => true,
+            'count' => count($rows),
+            'data' => $rows,
+        ]);
+    }
+
+    /**
+     * Update an elderly person's residence address (and optionally the address
+     * of their active requests) from the admin panel.
+     * Route: PUT /api/admin/elderly/{id}/address
+     */
+    public function updateElderlyAddress(string $id): void
+    {
+        $admin = AuthService::requireAuth(['admin']);
+        $uid = (int)$id;
+        $user = User::getWithProfile($uid);
+        if (!$user || ($user['role_code'] ?? '') !== 'elderly' || empty($user['profile'])) {
+            Router::json(['error' => 'Подопечный не найден'], 404);
+        }
+
+        $input = Router::getJsonInput();
+        $address = is_string($input['address'] ?? null) ? trim($input['address']) : '';
+        if ($address === '') {
+            Router::json(['error' => 'Укажите новый адрес проживания'], 400);
+        }
+        $address = mb_substr($address, 0, 500, 'UTF-8');
+
+        $existing = $user['profile'];
+        $geo = AddressGeocodingService::resolve($address);
+        if ($geo !== null) {
+            $regionCode = $geo['region_code'];
+            $lat = $geo['latitude'];
+            $lon = $geo['longitude'];
+        } else {
+            $regionInput = strtoupper(trim((string)($input['region_code'] ?? '')));
+            $regionCode = RegionService::exists($regionInput)
+                ? $regionInput
+                : RegionService::normalize($existing['region_code'] ?? null);
+            $latInput = $input['latitude'] ?? null;
+            $lonInput = $input['longitude'] ?? null;
+            if (is_numeric($latInput) && is_numeric($lonInput)
+                && (float)$latInput >= -90 && (float)$latInput <= 90
+                && (float)$lonInput >= -180 && (float)$lonInput <= 180
+            ) {
+                $lat = (float)$latInput;
+                $lon = (float)$lonInput;
+            } else {
+                $center = RegionService::center($regionCode);
+                $lat = isset($existing['latitude']) && is_numeric($existing['latitude'])
+                    ? (float)$existing['latitude']
+                    : $center['lat'];
+                $lon = isset($existing['longitude']) && is_numeric($existing['longitude'])
+                    ? (float)$existing['longitude']
+                    : $center['lon'];
+            }
+        }
+
+        $syncRequests = true;
+        if (array_key_exists('sync_requests', $input)) {
+            $syncRequests = filter_var($input['sync_requests'], FILTER_VALIDATE_BOOLEAN);
+        }
+
+        $db = Database::getConnection();
+        $updatedRequestIds = [];
+        $recalcRequestIds = [];
+        try {
+            $db->beginTransaction();
+            ElderlyProfile::update($uid, [
+                'address' => $address,
+                'region_code' => $regionCode,
+                'latitude' => $lat,
+                'longitude' => $lon,
+            ]);
+
+            $updatedRequests = 0;
+            if ($syncRequests) {
+                $stmt = $db->prepare("
+                    SELECT id, status FROM help_requests
+                    WHERE elderly_id = :uid AND status IN ('open', 'in_progress')
+                ");
+                $stmt->execute(['uid' => $uid]);
+                $activeRequests = $stmt->fetchAll();
+                $upd = $db->prepare("
+                    UPDATE help_requests
+                    SET address = :address, region_code = :region,
+                        latitude = :lat, longitude = :lon
+                    WHERE id = :id
+                ");
+                foreach ($activeRequests as $req) {
+                    $reqId = (int)$req['id'];
+                    $upd->execute([
+                        'address' => $address,
+                        'region' => $regionCode,
+                        'lat' => $lat,
+                        'lon' => $lon,
+                        'id' => $reqId,
+                    ]);
+                    $updatedRequestIds[] = $reqId;
+                    if (($req['status'] ?? '') === 'open') {
+                        $recalcRequestIds[] = $reqId;
+                    }
+                    $updatedRequests++;
+                }
+            }
+            $db->commit();
+        } catch (\Throwable $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            Logger::error('Failed to update elderly address', [
+                'user_id' => $uid,
+                'error' => $e->getMessage(),
+            ]);
+            Router::json(['error' => 'Не удалось сохранить адрес'], 500);
+        }
+
+        // Rebuild candidate snapshots for open requests after the address move.
+        if ($recalcRequestIds) {
+            try {
+                $verifiedVolunteers = VolunteerProfile::getVerified();
+                foreach ($recalcRequestIds as $reqId) {
+                    $matched = GeoMatchingService::rankVolunteers(
+                        ['latitude' => $lat, 'longitude' => $lon],
+                        $verifiedVolunteers,
+                        5.0
+                    );
+                    RequestCandidate::replaceForRequest($reqId, array_slice($matched, 0, 20));
+                }
+            } catch (\Throwable $e) {
+                Logger::warning('Failed to recalculate candidates after address change', [
+                    'request_ids' => $recalcRequestIds,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        Logger::info("Elderly #{$uid} address changed by Admin #{$admin['user_id']}", [
+            'old_address' => (string)($existing['address'] ?? ''),
+            'new_address' => $address,
+            'region' => $regionCode,
+            'updated_requests' => count($updatedRequestIds),
+        ]);
+
+        Router::json([
+            'success' => true,
+            'message' => count($updatedRequestIds) > 0
+                ? "Адрес сохранён. Обновлено активных заявок: " . count($updatedRequestIds) . '.'
+                : 'Адрес сохранён.',
+            'data' => [
+                'id' => $uid,
+                'address' => $address,
+                'region_code' => $regionCode,
+                'region_name' => RegionService::name($regionCode),
+                'latitude' => $lat,
+                'longitude' => $lon,
+                'updated_requests' => count($updatedRequestIds),
+            ],
+        ]);
     }
 }

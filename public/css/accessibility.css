@@ -851,17 +851,88 @@ body.senior-mode .stat-num {
 
 /* Data Table */
 .data-table-container {
+    width: 100%;
+    max-width: 100%;
     overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
     border-radius: 12px;
     border: 2px solid var(--border-color);
     background: var(--card-bg);
 }
 
+.data-table-container::-webkit-scrollbar {
+    height: 10px;
+}
+
+.data-table-container::-webkit-scrollbar-thumb {
+    background: #94a3b8;
+    border-radius: 999px;
+}
+
+.data-table-container::-webkit-scrollbar-track {
+    background: var(--card-subtle);
+}
+
 .data-table {
     width: 100%;
+    min-width: 560px;
     border-collapse: collapse;
     text-align: left;
     font-size: 0.95em;
+}
+
+.admin-content-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr));
+    gap: 20px;
+}
+
+.admin-content-grid .data-table {
+    min-width: 500px;
+}
+
+.admin-content-grid .data-table th,
+.admin-content-grid .data-table td {
+    padding: 10px 12px;
+}
+
+#admin-volunteers .data-table {
+    min-width: 920px;
+}
+
+#admin-watchdog .data-table {
+    min-width: 820px;
+}
+
+#admin-elderly .data-table {
+    min-width: 880px;
+}
+
+@media (max-width: 1080px) {
+    .admin-content-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 1100px) {
+    .admin-tab-pane .data-table th:last-child,
+    .admin-tab-pane .data-table td:last-child {
+        position: sticky;
+        right: 0;
+        background: var(--card-bg);
+        box-shadow: -6px 0 10px -8px rgba(15, 23, 42, 0.35);
+        z-index: 1;
+    }
+
+    .admin-tab-pane .data-table th:last-child {
+        background: var(--card-subtle);
+        z-index: 2;
+    }
+
+    .admin-tab-pane .data-table tr:hover td:last-child {
+        background: var(--card-subtle);
+    }
 }
 
 .data-table th {
@@ -1671,7 +1742,7 @@ body.senior-mode .welcome-card-icon {
     align-items: flex-start;
     gap: 8px;
     width: max-content;
-    max-width: 100%;
+    max-width: none;
 }
 .table-actions .btn,
 .table-actions .btn-xs {
@@ -1683,6 +1754,20 @@ body.senior-mode .welcome-card-icon {
     white-space: nowrap;
     justify-content: center;
     flex-shrink: 0;
+}
+@media (max-width: 860px) {
+    .data-table th,
+    .data-table td {
+        padding: 8px 10px;
+    }
+    .admin-content-grid .data-table {
+        min-width: 460px;
+    }
+    .table-actions .btn,
+    .table-actions .btn-xs {
+        padding: 8px 12px !important;
+        font-size: 0.82em !important;
+    }
 }
 .alert-admin-row {
     display: flex;
