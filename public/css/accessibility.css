@@ -712,6 +712,51 @@ body.senior-mode .secret-word {
     margin-bottom: 6px;
 }
 
+.address-mode-options {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.address-mode-option {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    background: var(--card-bg);
+    cursor: pointer;
+}
+
+.address-mode-option:hover {
+    border-color: var(--primary-color);
+    background: var(--card-subtle);
+}
+
+.address-mode-option input[type="radio"] {
+    width: 22px;
+    height: 22px;
+    min-width: 22px;
+    margin: 0;
+    accent-color: var(--primary-color);
+}
+
+body.senior-mode .address-mode-option input[type="radio"] {
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+}
+
+body.senior-mode .address-mode-option {
+    border: 2px solid #000000;
+}
+
+#requestAddress[readonly] {
+    background: var(--card-subtle);
+    cursor: default;
+}
+
 .form-control,
 input,
 select {
