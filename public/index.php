@@ -647,8 +647,9 @@ $sessionRoleName = $isAuthed ? ($roleNames[$roleCode] ?? $roleCode) : '';
                         </select>
                     </div>
                     <div class="form-group">
-                        <label class="form-label" for="requestAddress">Ваш адрес проживания:</label>
+                        <label class="form-label" for="requestAddress">Адрес, по которому нужна помощь:</label>
                         <input type="text" id="requestAddress" class="form-control" placeholder="Город, улица, дом, квартира">
+                        <p style="margin-top: 6px; font-size: 0.86em; color: var(--text-muted);">Волонтёры подбираются по этому адресу. Если вы измените адрес, изменится и зона поиска.</p>
                     </div>
                     <div class="form-group consent-group" style="margin: 16px 0;">
                         <label class="checkbox-label" for="requestConsentCheckbox" style="display: flex; align-items: flex-start; gap: 12px; cursor: pointer;">
@@ -860,6 +861,10 @@ $sessionRoleName = $isAuthed ? ($roleNames[$roleCode] ?? $roleCode) : '';
                     Контроль сроков (Watchdog) <span id="overdueTasksCountBadge" class="badge badge-cancelled" style="margin-left: 4px; display: none;">0</span>
                 </button>
                 <?php if ($isAdmin): ?>
+                <button class="admin-subnav-btn" data-admin-tab="admin-elderly" id="btnAdminElderly">
+                    <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                    Подопечные и адреса
+                </button>
                 <button class="admin-subnav-btn" data-admin-tab="admin-access" id="btnAdminAccess">
                     <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
                     Доступ и пароли
@@ -927,7 +932,7 @@ $sessionRoleName = $isAuthed ? ($roleNames[$roleCode] ?? $roleCode) : '';
                         <h3>Верификация и проверка волонтёров</h3>
                         <p style="color: var(--text-muted); font-size: 0.9em;">Только верифицированные волонтёры допускаются к контакту с пожилыми гражданами.</p>
                     </div>
-                    <div style="display: flex; gap: 8px;">
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                         <button class="btn btn-outline btn-sm" onclick="loadAllVolunteers('all')">Все</button>
                         <button class="btn btn-outline btn-sm" onclick="loadAllVolunteers('pending')">Ожидают проверки</button>
                         <button class="btn btn-outline btn-sm" onclick="loadAllVolunteers('verified')">Верифицированные</button>
@@ -1084,6 +1089,41 @@ $sessionRoleName = $isAuthed ? ($roleNames[$roleCode] ?? $roleCode) : '';
             </div>
 
             <?php if ($isAdmin): ?>
+            <!-- Tab: Elderly profiles and residence addresses -->
+            <div id="admin-elderly" class="admin-tab-pane" style="display: none;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 10px;">
+                    <div>
+                        <h3>Подопечные и адреса проживания</h3>
+                        <p style="color: var(--text-muted); font-size: 0.9em;">
+                            Измените адрес проживания подопечного — регион и координаты для подбора волонтёров пересчитаются автоматически.
+                        </p>
+                    </div>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="loadElderlyProfiles()">Обновить</button>
+                </div>
+                <div class="form-group" style="max-width: 440px; margin-bottom: 16px;">
+                    <label class="form-label" for="elderlyProfileSearch">Поиск по ФИО, телефону или адресу:</label>
+                    <input type="search" id="elderlyProfileSearch" class="form-control" placeholder="Например, Ковалёва или +375291112233" oninput="filterElderlyProfiles(this.value)">
+                </div>
+                <div class="data-table-container">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>ФИО</th>
+                                <th>Телефон</th>
+                                <th>Регион</th>
+                                <th>Адрес проживания</th>
+                                <th>Активных заявок</th>
+                                <th>Действия</th>
+                            </tr>
+                        </thead>
+                        <tbody id="elderlyProfilesTableBody">
+                            <tr><td colspan="7" style="text-align: center;">Загрузка подопечных...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
             <!-- Tab 6: Access Recovery (coordinator-issued one-time codes) -->
             <div id="admin-access" class="admin-tab-pane" style="display: none;">
                 <div style="max-width: 620px;">
@@ -1123,7 +1163,7 @@ $sessionRoleName = $isAuthed ? ($roleNames[$roleCode] ?? $roleCode) : '';
 
             <!-- Tab 7: Request types (categories) + educational materials -->
             <div id="admin-content" class="admin-tab-pane" style="display: none;">
-                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 20px;">
+                <div class="admin-content-grid">
                     <!-- Request types -->
                     <div class="card" style="margin-bottom: 0;">
                         <h3>Виды заявок (категории помощи)</h3>
@@ -1233,6 +1273,39 @@ $sessionRoleName = $isAuthed ? ($roleNames[$roleCode] ?? $roleCode) : '';
                             </table>
                         </div>
                     </div>
+                </div>
+            </div>
+
+            <!-- Admin modal: edit elderly residence address -->
+            <div id="editElderlyAddressModal" class="modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="editElderlyAddressTitle" onclick="if (event.target === this) closeElderlyAddressModal()">
+                <div class="modal-dialog" style="max-width: 520px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+                        <h3 id="editElderlyAddressTitle" style="display: flex; align-items: center; gap: 8px;">
+                            <svg class="ui-icon ui-icon-md" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+                            <span>Изменить адрес подопечного</span>
+                        </h3>
+                        <button type="button" class="btn btn-outline btn-xs" onclick="closeElderlyAddressModal()" aria-label="Закрыть">&times;</button>
+                    </div>
+                    <p id="editElderlyName" style="font-weight: 700; margin-bottom: 12px;"></p>
+                    <form id="editElderlyAddressForm" onsubmit="return submitElderlyAddress(event)">
+                        <input type="hidden" id="editElderlyId" value="">
+                        <div class="form-group">
+                            <label class="form-label" for="editElderlyAddress">Новый адрес проживания:</label>
+                            <input type="text" id="editElderlyAddress" class="form-control" maxlength="500" required placeholder="Город, улица, дом, квартира">
+                            <p style="margin-top: 6px; font-size: 0.86em; color: var(--text-muted);">Регион и координаты определяются автоматически по введённому адресу.</p>
+                        </div>
+                        <div class="form-group">
+                            <label class="checkbox-label" for="editElderlySyncRequests" style="display: flex; align-items: center; gap: 10px; cursor: pointer;">
+                                <input type="checkbox" id="editElderlySyncRequests" checked style="width: 20px; height: 20px; min-width: 20px;">
+                                <span>Обновить адрес в открытых и активных заявках подопечного</span>
+                            </label>
+                        </div>
+                        <div id="editElderlyAddressMessage" class="alert-banner" role="status" aria-live="polite" style="display: none; margin-top: 12px;"></div>
+                        <div style="display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 16px;">
+                            <button type="button" class="btn btn-outline" onclick="closeElderlyAddressModal()">Отмена</button>
+                            <button type="submit" class="btn btn-primary" id="editElderlyAddressSubmit">Сохранить адрес</button>
+                        </div>
+                    </form>
                 </div>
             </div>
             <?php endif; ?>

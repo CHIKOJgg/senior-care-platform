@@ -172,7 +172,7 @@ if ($seedDemoUsers && empty(HelpRequest::all()) && $demoElderlyId !== null) {
         'latitude' => 53.9168,
         'longitude' => 27.5862,
         'region_code' => 'MINSK_CITY',
-        'address' => 'пр-т Независимости, 45, кв. 12',
+        'address' => 'г. Минск, пр-т Независимости, 45, кв. 12',
         'secret_code' => 'Василёк',
         'status' => 'open'
     ]);
