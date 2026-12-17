@@ -135,6 +135,8 @@
 docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
 ```
 
+> Если контейнер `senior_care_prod` помечен как `unhealthy`, обычно в `.env.prod` остались заглушки `change_me_*` (`APP_SECRET` короче 32 символов или неверный формат `APP_ENCRYPTION_KEY`). `start.bat` теперь сам заменяет такие заглушки и `APP_URL=https://example.org` на валидные значения. Если база уже была создана с другими `MYSQL_*` паролями, пересоздайте окружение: `docker compose --env-file .env.prod -f docker-compose.prod.yml down -v`, удалите `.env.prod` и снова запустите `start.bat`.
+
 ---
 
 ### Вариант 2. Development Docker (для разработки и тестов)

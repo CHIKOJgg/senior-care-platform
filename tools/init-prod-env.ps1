@@ -99,6 +99,9 @@ function Test-AutoAppUrl([string]$Url) {
         return $true
     }
     $value = $Url.Trim().TrimEnd("/")
+    if ($value -match "^https?://(www\.)?example\.(org|com|net)(/|$)") {
+        return $true
+    }
     if ($value -notmatch "^http://") {
         # Keep explicit HTTPS/domain URLs untouched.
         return $false
@@ -113,6 +116,32 @@ function Test-AutoAppUrl([string]$Url) {
     return $false
 }
 
+function Test-ValidAppSecret([string]$Value) {
+    if ([string]::IsNullOrWhiteSpace($Value) -or $Value -match "change_me") {
+        return $false
+    }
+    return ($Value.Trim().Length -ge 32)
+}
+
+function Test-ValidEncryptionKey([string]$Value) {
+    if ([string]::IsNullOrWhiteSpace($Value) -or $Value -match "change_me") {
+        return $false
+    }
+    $key = $Value.Trim()
+    if ($key.StartsWith("base64:")) {
+        try {
+            $decoded = [Convert]::FromBase64String($key.Substring(7))
+            return ($decoded.Length -eq 32)
+        } catch {
+            return $false
+        }
+    }
+    if ($key.Length -eq 64 -and $key -match "^[0-9a-fA-F]{64}$") {
+        return $true
+    }
+    return ($key.Length -eq 32)
+}
+
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
 if (Test-Path -LiteralPath $Target) {
@@ -123,28 +152,59 @@ if (Test-Path -LiteralPath $Target) {
     $lines = Get-Content -LiteralPath $Target -Encoding UTF8
     $result = New-Object System.Collections.Generic.List[string]
     $foundAppUrl = $false
+    $foundAppSecret = $false
+    $foundEncryptionKey = $false
     $currentAppUrl = ""
     $changed = $false
     $desiredAppUrl = Get-DesiredAppUrl
 
     foreach ($line in $lines) {
-        if ($line -cmatch "^\s*APP_URL=(.*)$") {
-            $foundAppUrl = $true
-            $currentAppUrl = $Matches[1].Trim()
-            if (Test-AutoAppUrl $currentAppUrl) {
-                if ($currentAppUrl -ne $desiredAppUrl) {
-                    $result.Add("APP_URL=$desiredAppUrl")
-                    $currentAppUrl = $desiredAppUrl
-                    $changed = $true
+        if ($line -cmatch "^\s*([A-Za-z_][A-Za-z0-9_]*)=(.*)$") {
+            $key = $Matches[1]
+            $value = $Matches[2].Trim()
+
+            if ($key -ceq "APP_URL") {
+                $foundAppUrl = $true
+                $currentAppUrl = $value
+                if (Test-AutoAppUrl $currentAppUrl) {
+                    if ($currentAppUrl -ne $desiredAppUrl) {
+                        $result.Add("APP_URL=$desiredAppUrl")
+                        $currentAppUrl = $desiredAppUrl
+                        $changed = $true
+                    } else {
+                        $result.Add($line)
+                    }
                 } else {
                     $result.Add($line)
                 }
-            } else {
-                $result.Add($line)
+                continue
             }
-        } else {
-            $result.Add($line)
+
+            if ($key -ceq "APP_SECRET") {
+                $foundAppSecret = $true
+                if (-not (Test-ValidAppSecret $value)) {
+                    $result.Add("APP_SECRET=$(New-RandomHex 32)")
+                    $changed = $true
+                    Write-Output "[ENV] APP_SECRET was a placeholder/invalid; generated a secure value."
+                } else {
+                    $result.Add($line)
+                }
+                continue
+            }
+
+            if ($key -ceq "APP_ENCRYPTION_KEY") {
+                $foundEncryptionKey = $true
+                if (-not (Test-ValidEncryptionKey $value)) {
+                    $result.Add("APP_ENCRYPTION_KEY=$(New-EncryptionKey)")
+                    $changed = $true
+                    Write-Output "[ENV] APP_ENCRYPTION_KEY was a placeholder/invalid; generated a valid base64: key."
+                } else {
+                    $result.Add($line)
+                }
+                continue
+            }
         }
+        $result.Add($line)
     }
 
     if (-not $foundAppUrl) {
@@ -152,12 +212,22 @@ if (Test-Path -LiteralPath $Target) {
         $currentAppUrl = $desiredAppUrl
         $changed = $true
     }
+    if (-not $foundAppSecret) {
+        $result.Add("APP_SECRET=$(New-RandomHex 32)")
+        $changed = $true
+        Write-Output "[ENV] APP_SECRET was missing; generated a secure value."
+    }
+    if (-not $foundEncryptionKey) {
+        $result.Add("APP_ENCRYPTION_KEY=$(New-EncryptionKey)")
+        $changed = $true
+        Write-Output "[ENV] APP_ENCRYPTION_KEY was missing; generated a valid base64: key."
+    }
 
     if ($changed) {
         $temp = $Target + ".tmp"
         [System.IO.File]::WriteAllLines($temp, $result, $utf8NoBom)
         Move-Item -LiteralPath $temp -Destination $Target -Force
-        Write-Output "[ENV] APP_URL updated to $currentAppUrl (auto-detected for QR codes)."
+        Write-Output "[ENV] .env.prod updated. APP_URL for QR codes: $currentAppUrl"
     } else {
         Write-Output "[ENV] APP_URL for QR codes: $currentAppUrl"
     }

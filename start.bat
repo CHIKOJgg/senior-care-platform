@@ -77,6 +77,12 @@ set SEED_DEMO=true
 docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
 if errorlevel 1 (
     echo [ОШИБКА] Не удалось запустить production-стек.
+    echo --- Последние строки журнала приложения ---
+    docker logs senior_care_prod --tail 25 2>&1
+    echo -------------------------------------------
+    echo Проверьте .env.prod: APP_SECRET ^(не короче 32 символов^) и APP_ENCRYPTION_KEY ^(base64: 32 байта^).
+    echo Диагностика: docker logs senior_care_prod --tail 100
+    echo              curl http://localhost/api/health
     pause
     exit /b 1
 )
